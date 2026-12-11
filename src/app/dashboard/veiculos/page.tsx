@@ -81,10 +81,11 @@ export default function VeiculosPage() {
 
       <div className="rounded-2xl border border-border bg-card p-6 space-y-4">
         <div>
-          <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+          <label htmlFor="placa-informada" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
             Placa informada no cadastro (opcional)
           </label>
           <input
+            id="placa-informada"
             value={placaInformada}
             onChange={(e) => setPlacaInformada(e.target.value.toUpperCase())}
             placeholder="ABC1D23"

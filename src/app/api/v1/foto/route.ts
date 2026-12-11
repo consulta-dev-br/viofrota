@@ -8,7 +8,7 @@ import { readPhoto } from "@/lib/photos";
  */
 export async function GET(request: Request) {
   try {
-    const user = await requireUser();
+    const user = await requireUser(request);
     const name = new URL(request.url).searchParams.get("nome");
     if (!name) return apiResponse({ success: false, error: "Informe a foto" }, { status: 400 });
 
@@ -19,6 +19,8 @@ export async function GET(request: Request) {
       headers: {
         "Content-Type": "image/png",
         "Cache-Control": "private, max-age=3600",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Disposition": "inline",
       },
     });
   } catch (error) {

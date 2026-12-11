@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 interface Consulta {
   id: string;
@@ -26,6 +26,22 @@ export default function ConsultasPage() {
   const [consultas, setConsultas] = useState<Consulta[]>([]);
   const [loading, setLoading] = useState(true);
   const [aberta, setAberta] = useState<Consulta | null>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const restoreFocusRef = useRef<Element | null>(null);
+
+  useEffect(() => {
+    if (!aberta) return;
+    restoreFocusRef.current = document.activeElement;
+    closeRef.current?.focus();
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setAberta(null);
+    }
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      if (restoreFocusRef.current instanceof HTMLElement) restoreFocusRef.current.focus();
+    };
+  }, [aberta]);
 
   const load = useCallback(async () => {
     try {
@@ -103,6 +119,9 @@ export default function ConsultasPage() {
           onClick={() => setAberta(null)}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="consulta-dialog-title"
             className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-card p-6 sm:rounded-3xl"
             onClick={(e) => e.stopPropagation()}
           >
@@ -111,9 +130,9 @@ export default function ConsultasPage() {
                 <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
                   {FLUXO_LABEL[aberta.fluxo]} · {new Date(aberta.createdAt).toLocaleString("pt-BR")}
                 </p>
-                <h2 className="text-lg font-extrabold">{aberta.templateName || "Consulta"}</h2>
+                <h2 id="consulta-dialog-title" className="text-lg font-extrabold">{aberta.templateName || "Consulta"}</h2>
               </div>
-              <button onClick={() => setAberta(null)} className="rounded-lg border border-border px-3 py-1 text-sm">
+              <button ref={closeRef} onClick={() => setAberta(null)} className="rounded-lg border border-border px-3 py-1 text-sm">
                 Fechar
               </button>
             </div>

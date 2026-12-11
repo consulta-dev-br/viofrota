@@ -7,9 +7,9 @@ import { veiculoSchema } from "@/lib/schemas";
 import { requireUser } from "@/lib/require-user";
 import { sha256 } from "@/lib/security";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    const user = await requireUser();
+    const user = await requireUser(request);
     return apiResponse({ success: true, veiculos: db.listVeiculos(user.id) });
   } catch (error) {
     return errorResponse(error);
@@ -20,7 +20,7 @@ export async function POST(request: Request) {
   let user: { id: string; email: string; createdAt: string } | null = null;
   let payloadHash = "";
   try {
-    user = await requireUser();
+    user = await requireUser(request);
     const { payload_base64, placa_informada } = await readJson(request, veiculoSchema);
     payloadHash = sha256(payload_base64).slice(0, 32);
 
@@ -105,7 +105,7 @@ export async function POST(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    const user = await requireUser();
+    const user = await requireUser(request);
     const id = new URL(request.url).searchParams.get("id");
     if (!id) return apiResponse({ success: false, error: "Informe o id" }, { status: 400 });
     const removed = db.deleteVeiculo(user.id, id);

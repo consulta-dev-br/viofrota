@@ -8,9 +8,9 @@ import { requireUser } from "@/lib/require-user";
 import { sha256 } from "@/lib/security";
 import { savePhoto } from "@/lib/photos";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    const user = await requireUser();
+    const user = await requireUser(request);
     return apiResponse({ success: true, motoristas: db.listMotoristas(user.id) });
   } catch (error) {
     return errorResponse(error);
@@ -21,7 +21,7 @@ export async function POST(request: Request) {
   let user: { id: string; email: string; createdAt: string } | null = null;
   let payloadHash = "";
   try {
-    user = await requireUser();
+    user = await requireUser(request);
     const { payload_base64 } = await readJson(request, motoristaSchema);
     payloadHash = sha256(payload_base64).slice(0, 32);
 
@@ -109,7 +109,7 @@ export async function POST(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    const user = await requireUser();
+    const user = await requireUser(request);
     const id = new URL(request.url).searchParams.get("id");
     if (!id) return apiResponse({ success: false, error: "Informe o id" }, { status: 400 });
     const removed = db.deleteMotorista(user.id, id);

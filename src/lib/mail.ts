@@ -47,7 +47,10 @@ export function otpEmailHtml(code: string): string {
 export async function sendOtpEmail(to: string, code: string): Promise<void> {
   const smtp = getTransport();
   if (!smtp) {
-    if (!warned && process.env.NODE_ENV !== "production") {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("SMTP não configurado: OTP não pode ser entregue nem registrado em log");
+    }
+    if (!warned) {
       console.warn("[mail] SMTP não configurado — código OTP no console (apenas desenvolvimento)");
       warned = true;
     }

@@ -50,14 +50,41 @@ export async function readJson<T>(request: Request, schema: ZodType<T>, maxBytes
 }
 
 export function getClientIp(request: Request): string {
-  const trustedHops = Math.max(0, Number.parseInt(process.env.TRUSTED_PROXY_HOPS || "0", 10) || 0);
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const parts = forwarded.split(",").map((p) => p.trim()).filter(Boolean);
-    const index = Math.max(0, parts.length - 1 - trustedHops);
-    if (parts[index]) return parts[index];
+  const parsed = Number.parseInt(process.env.TRUSTED_PROXY_HOPS || "0", 10);
+  const trustedHops = Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
+  // Sem proxy confiável explicitamente configurado, NÃO confiamos em
+  // X-Forwarded-For/x-real-ip (podem ser forjados pelo cliente).
+  if (trustedHops > 0) {
+    const forwarded = request.headers.get("x-forwarded-for");
+    if (forwarded) {
+      const parts = forwarded.split(",").map((p) => p.trim()).filter(Boolean);
+      const index = parts.length - 1 - trustedHops;
+      if (index >= 0 && parts[index]) return parts[index];
+    }
+    const realIp = request.headers.get("x-real-ip")?.trim();
+    if (realIp) return realIp;
   }
-  return request.headers.get("x-real-ip") || "127.0.0.1";
+  return "127.0.0.1";
+}
+
+/** Defesa em profundidade contra CSRF em rotas autenticadas que usam cookie. */
+export function assertSameOrigin(request: Request): void {
+  const origin = request.headers.get("origin");
+  if (!origin) return; // clientes não-navegador (sem cookie de navegador) não são o alvo de CSRF
+  let host = request.headers.get("host");
+  if (!host) {
+    try { host = new URL(request.url).host; } catch { host = null; }
+  }
+  if (!host) throw new ApiError(403, "ORIGIN_FORBIDDEN", "Origem da requisição não permitida");
+  let originHost: string;
+  try {
+    originHost = new URL(origin).host;
+  } catch {
+    throw new ApiError(403, "ORIGIN_FORBIDDEN", "Origem da requisição não permitida");
+  }
+  if (originHost !== host) {
+    throw new ApiError(403, "ORIGIN_FORBIDDEN", "Origem da requisição não permitida");
+  }
 }
 
 export function apiResponse(data: unknown, init?: ResponseInit): NextResponse {

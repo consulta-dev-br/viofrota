@@ -1,0 +1,121 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { assertSameOrigin, getClientIp } from "./request-security";
+import { hashOtp } from "./security";
+import { savePhoto } from "./photos";
+import { db } from "./db";
+
+const PNG_BASE64 = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]).toString("base64");
+
+let dataDir: string;
+const savedEnv = { ...process.env };
+
+beforeAll(() => {
+  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "viofrota-test-"));
+  process.env.DATA_DIR = dataDir;
+});
+
+afterAll(() => {
+  process.env = savedEnv;
+  fs.rmSync(dataDir, { recursive: true, force: true });
+});
+
+describe("IP confiável", () => {
+  it("ignora X-Forwarded-For sem proxy confiável configurado", () => {
+    delete process.env.TRUSTED_PROXY_HOPS;
+    const req = new Request("http://localhost/api", { headers: { "x-forwarded-for": "203.0.113.9" } });
+    expect(getClientIp(req)).toBe("127.0.0.1");
+  });
+
+  it("usa o salto confiável configurado", () => {
+    process.env.TRUSTED_PROXY_HOPS = "1";
+    try {
+      const req = new Request("http://localhost/api", { headers: { "x-forwarded-for": "203.0.113.9, 10.0.0.1" } });
+      expect(getClientIp(req)).toBe("203.0.113.9");
+    } finally {
+      delete process.env.TRUSTED_PROXY_HOPS;
+    }
+  });
+});
+
+describe("origem em mutações", () => {
+  it("rejeita Origin de outro host e aceita same-origin", () => {
+    const evil = new Request("http://localhost:3000/api", { headers: { origin: "https://evil.example" } });
+    expect(() => assertSameOrigin(evil)).toThrow();
+    const ok = new Request("http://localhost:3000/api", { headers: { origin: "http://localhost:3000" } });
+    expect(() => assertSameOrigin(ok)).not.toThrow();
+  });
+});
+
+describe("segredo de OTP", () => {
+  it("falha fechado em produção sem segredo configurado", () => {
+    const env = process.env as Record<string, string | undefined>;
+    const prevNodeEnv = env.NODE_ENV;
+    const prevOtp = process.env.OTP_HASH_SECRET;
+    const prevSession = process.env.SESSION_SECRET;
+    env.NODE_ENV = "production";
+    delete process.env.OTP_HASH_SECRET;
+    delete process.env.SESSION_SECRET;
+    try {
+      expect(() => hashOtp("123456")).toThrow(/obrigatório em produção/);
+    } finally {
+      env.NODE_ENV = prevNodeEnv;
+      if (prevOtp) process.env.OTP_HASH_SECRET = prevOtp;
+      if (prevSession) process.env.SESSION_SECRET = prevSession;
+    }
+  });
+});
+
+describe("fotos", () => {
+  it("só persiste PNG válido", () => {
+    expect(savePhoto("usr_test", "hash1", Buffer.from("não é png").toString("base64"))).toBeUndefined();
+    const name = savePhoto("usr_test", "hash1", PNG_BASE64);
+    expect(name).toBe("usr_test_hash1.png");
+    expect(fs.existsSync(path.join(dataDir, "photos", "usr_test_hash1.png"))).toBe(true);
+  });
+});
+
+describe("persistência e exclusão em cascata", () => {
+  it("banco corrompido não vira banco vazio silencioso", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "viofrota-corrupt-"));
+    process.env.DATA_DIR = dir;
+    try {
+      fs.writeFileSync(path.join(dir, "db.json"), "{ inválido", "utf8");
+      expect(() => db.listMotoristas("usr_qualquer")).toThrow();
+    } finally {
+      process.env.DATA_DIR = dataDir;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("excluir motorista remove consultas do payload e a foto órfã", () => {
+    const user = db.createUser("teste@exemplo.com");
+    const photoFile = savePhoto(user.id, "hashcascade", PNG_BASE64);
+    expect(photoFile).toBeDefined();
+
+    const motorista = db.saveMotorista({
+      userId: user.id,
+      nome: "Maria Teste",
+      cpf: "52998224725",
+      dataNascimento: "15/03/1990",
+      documento: "123",
+      tipoDocumento: "cnh",
+      payloadHash: "hashcascade",
+      photoFile,
+    });
+    db.saveConsulta({
+      userId: user.id,
+      fluxo: "motorista",
+      sucesso: true,
+      campos: { nome: "Maria Teste" },
+      payloadHash: "hashcascade",
+      photoFile,
+    });
+
+    expect(db.deleteMotorista(user.id, motorista.id)).toBe(true);
+    expect(db.listConsultas(user.id).some((c) => c.payloadHash === "hashcascade")).toBe(false);
+    expect(fs.existsSync(path.join(dataDir, "photos", photoFile!))).toBe(false);
+  });
+});

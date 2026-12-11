@@ -28,7 +28,15 @@ export function generateOtp(): string {
   return crypto.randomInt(100_000, 1_000_000).toString();
 }
 
+function otpSecret(): string {
+  const secret = process.env.OTP_HASH_SECRET || process.env.SESSION_SECRET;
+  if (secret) return secret;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("OTP_HASH_SECRET (ou SESSION_SECRET) é obrigatório em produção");
+  }
+  return "viofrota-dev-secret";
+}
+
 export function hashOtp(code: string): string {
-  const secret = process.env.OTP_HASH_SECRET || process.env.SESSION_SECRET || "viofrota-dev-secret";
-  return hmacSha256(secret, `otp:${code}`);
+  return hmacSha256(otpSecret(), `otp:${code}`);
 }

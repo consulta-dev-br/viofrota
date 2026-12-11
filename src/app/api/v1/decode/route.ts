@@ -16,7 +16,7 @@ export async function POST(request: Request) {
   let user: { id: string; email: string; createdAt: string } | null = null;
   let payloadHash = "";
   try {
-    user = await requireUser();
+    user = await requireUser(request);
     const { payload_base64, include_photo_base64 } = await readJson(request, decodeSchema);
     payloadHash = sha256(payload_base64).slice(0, 32);
 

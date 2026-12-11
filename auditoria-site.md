@@ -5,6 +5,24 @@
 **Modo:** relatório (sem correções de código nesta rodada).  
 **Não testado:** consulta real à API do consulta.dev.br com QR/PII reais, navegadores/dispositivos físicos, carga, acessibilidade automatizada completa e produção pública. Não há nota/conformidade certificada.
 
+## Correções aplicadas (2026-12-11)
+
+| ID | Status após correção | Observação |
+|---|---|---|
+| B1 | Mitigado parcialmente | Retenção por prazo (`CONSULTA_RETENTION_DAYS`, default 365) e teto por usuário; exclusão de motorista/veículo remove consultas do mesmo payload e poda fotos órfãs. **Pendente:** criptografia em repouso dos campos/fotos. |
+| B2 | Corrigido | `hashOtp` falha em produção sem segredo; OTP nunca é logado em produção e a falta de SMTP retorna erro (503) em vez de expor o código. |
+| B3 | Mitigado | Erro de parse não vira banco vazio; escrita com arquivo temporário único por processo + `fsync` + backup `db.json.bak`. **Pendente:** lock entre múltiplos processos/instâncias (usar SQLite/Postgres). |
+| B4 | Corrigido | `X-Forwarded-For`/`x-real-ip` só são confiáveis com `TRUSTED_PROXY_HOPS > 0` explicitamente configurado. |
+| H1 | Corrigido | Headers `nosniff`, frame denial, referrer, permissions, CSP e HSTS (produção) em todas as rotas. |
+| H2 | Corrigido | Mutações autenticadas conferem `Origin` same-host quando presente (`assertSameOrigin`), mantendo `SameSite=Strict`. |
+| H3 | Corrigido | Rate limit verifica todas as regras antes de incrementar qualquer uma; removida a segunda cota sem efeito no `/decode`. |
+| H4 | Corrigido (inspeção) | Labels associadas por `htmlFor`/`id`; modal com `role="dialog"`, foco inicial, `Escape` e restauração de foco. Sem teste com leitor de tela. |
+| M1 | Corrigido | Foto só é persistida/servida se tiver assinatura PNG válida; resposta com `nosniff`. |
+| M2 | Corrigido | Retenção por usuário + prazo, não mais global. |
+| M3 | Corrigido | `limit` inválido volta para 50 (inteiro positivo, teto 200). |
+
+Verificação pós-correção: `npm run security:check` verde (lint, typecheck, **13 testes**, build), `npm audit` 0 vulnerabilidades, smoke de produção confirmando headers e OTP fail-closed sem SMTP (503).
+
 ## Resumo executivo
 
 O gate local passou (`npm run security:check`, saída 0) e `npm audit --omit=dev --audit-level=high` retornou 0 vulnerabilidades. O smoke em `http://127.0.0.1:3100` confirmou `GET /api/health` 200, `/` 200 e `/dashboard` 307 para `/auth?next=/dashboard`.

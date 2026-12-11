@@ -16,6 +16,9 @@ services:
       SMTP_PASS: ${SMTP_PASS:-}
       SMTP_FROM: ${SMTP_FROM:-}
       MIN_DRIVER_AGE: ${MIN_DRIVER_AGE:-18}
+      TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-0}
+      CONSULTA_RETENTION_DAYS: ${CONSULTA_RETENTION_DAYS:-365}
+      CONSULTAS_PER_USER_MAX: ${CONSULTAS_PER_USER_MAX:-2000}
     volumes:
       - viofrota-data:/app/.data
     restart: unless-stopped

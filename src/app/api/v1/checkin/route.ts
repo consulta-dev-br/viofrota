@@ -8,9 +8,9 @@ import { requireUser } from "@/lib/require-user";
 import { sha256 } from "@/lib/security";
 import { savePhoto } from "@/lib/photos";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    const user = await requireUser();
+    const user = await requireUser(request);
     return apiResponse({ success: true, checkins: db.listCheckins(user.id) });
   } catch (error) {
     return errorResponse(error);
@@ -25,7 +25,7 @@ export async function POST(request: Request) {
   let user: { id: string; email: string; createdAt: string } | null = null;
   let payloadHash = "";
   try {
-    user = await requireUser();
+    user = await requireUser(request);
     const { payload_base64, regra_idade_minima } = await readJson(request, checkinSchema);
     payloadHash = sha256(payload_base64).slice(0, 32);
 

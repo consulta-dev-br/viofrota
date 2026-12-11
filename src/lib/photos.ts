@@ -20,18 +20,32 @@ function safeFileName(name: string): string | null {
   return /^[\w-]+_[\w-]+\.png$/.test(name) ? name : null;
 }
 
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
 /** Persiste a foto e devolve o nome do arquivo (ou undefined se inválida/grande demais). */
 export function savePhoto(userId: string, payloadHash: string, photoBase64: string): string | undefined {
   try {
     const clean = photoBase64.replace(/^data:image\/\w+;base64,/, "");
     const buffer = Buffer.from(clean, "base64");
     if (!buffer.length || buffer.length > MAX_PHOTO_BYTES) return undefined;
+    if (!buffer.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) return undefined;
     const name = `${userId}_${payloadHash}.png`;
     fs.writeFileSync(path.join(photosDir(), name), buffer, { mode: 0o600 });
     return name;
   } catch {
     return undefined;
   }
+}
+
+/** Remove fotos órfãs (não referenciadas por motorista/check-in/consulta). */
+export function pruneUnreferencedPhotos(referenced: ReadonlySet<string>): void {
+  try {
+    for (const name of fs.readdirSync(photosDir())) {
+      if (!safeFileName(name) || !referenced.has(name)) {
+        try { fs.unlinkSync(path.join(photosDir(), name)); } catch { /* arquivo transitório */ }
+      }
+    }
+  } catch { /* diretório ainda não existe */ }
 }
 
 /** Lê a foto validando o prefixo do dono. */

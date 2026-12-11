@@ -77,8 +77,9 @@ export default function CheckinPage() {
       <div className="rounded-2xl border border-border bg-card p-6 space-y-4">
         <div className="flex items-end gap-3">
           <div>
-            <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Idade mínima da regra</label>
+            <label htmlFor="idade-minima" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Idade mínima da regra</label>
             <input
+              id="idade-minima"
               type="number"
               min={0}
               max={120}

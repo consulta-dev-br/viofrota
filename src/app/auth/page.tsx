@@ -85,8 +85,11 @@ function AuthContent() {
 
         {step === "email" ? (
           <form onSubmit={handleRequestOtp} className="mt-6 space-y-4">
+            <label htmlFor="auth-email" className="sr-only">E-mail</label>
             <input
+              id="auth-email"
               type="email"
+              autoComplete="email"
               required
               placeholder="voce@empresa.com.br"
               value={email}
@@ -103,8 +106,11 @@ function AuthContent() {
           </form>
         ) : (
           <form onSubmit={handleVerifyOtp} className="mt-6 space-y-4">
+            <label htmlFor="auth-code" className="sr-only">Código de 6 dígitos</label>
             <input
+              id="auth-code"
               type="text"
+              autoComplete="one-time-code"
               inputMode="numeric"
               maxLength={6}
               required

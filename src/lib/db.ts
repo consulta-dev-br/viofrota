@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { hashOtp, randomId, randomToken, safeEqual, sha256 } from "./security";
+import { pruneUnreferencedPhotos } from "./photos";
 
 /**
  * Armazenamento em arquivo JSON simples, na mesma filosofia do consulta.dev.br
@@ -124,21 +125,58 @@ function dbFile(): string {
 }
 
 function loadDB(): DatabaseSchema {
+  let raw: string;
   try {
-    const raw = fs.readFileSync(dbFile(), "utf8");
-    const parsed = JSON.parse(raw) as Partial<DatabaseSchema>;
-    return { ...EMPTY, ...parsed };
-  } catch {
-    return structuredClone(EMPTY);
+    raw = fs.readFileSync(dbFile(), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === "ENOENT") return structuredClone(EMPTY);
+    throw error;
   }
+  // Corrupção NÃO vira "banco vazio": falhar fechado preserva o arquivo para recuperação.
+  const parsed = JSON.parse(raw) as Partial<DatabaseSchema>;
+  const merged: DatabaseSchema = { ...structuredClone(EMPTY), ...parsed };
+  for (const key of ["users", "otps", "sessions", "motoristas", "veiculos", "checkins", "consultas"] as const) {
+    if (!Array.isArray(merged[key])) throw new Error(`Banco inválido: coleção ${key} ausente`);
+  }
+  if (!merged.rateLimits || typeof merged.rateLimits !== "object" || Array.isArray(merged.rateLimits)) {
+    throw new Error("Banco inválido: rateLimits ausente");
+  }
+  return merged;
 }
 
 function saveDB(data: DatabaseSchema): void {
   const dir = dataDir();
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const tmp = `${dbFile()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, dbFile());
+  const target = dbFile();
+  const tmp = `${target}.${process.pid}.${randomToken().slice(0, 12)}.tmp`;
+  const fd = fs.openSync(tmp, "w", 0o600);
+  try {
+    fs.writeFileSync(fd, JSON.stringify(data, null, 2), "utf8");
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  // Backup da última versão válida antes de substituir.
+  try { fs.copyFileSync(target, `${target}.bak`); } catch { /* primeira escrita */ }
+  fs.renameSync(tmp, target);
+}
+
+function referencedPhotos(data: DatabaseSchema): Set<string> {
+  const refs = new Set<string>();
+  for (const m of data.motoristas) if (m.photoFile) refs.add(m.photoFile);
+  for (const c of data.checkins) if (c.photoFile) refs.add(c.photoFile);
+  for (const c of data.consultas) if (c.photoFile) refs.add(c.photoFile);
+  return refs;
+}
+
+function retentionDays(): number {
+  const parsed = Number.parseInt(process.env.CONSULTA_RETENTION_DAYS || "365", 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 365;
+}
+
+function maxConsultasPerUser(): number {
+  const parsed = Number.parseInt(process.env.CONSULTAS_PER_USER_MAX || "2000", 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 2000;
 }
 
 const OTP_TTL_MS = 10 * 60 * 1000;
@@ -247,8 +285,24 @@ export const db = {
   consumeRateLimits(rules: { key: string; limit: number; windowMs: number }[]): { allowed: boolean; resetSeconds: number } {
     const data = loadDB();
     const now = Date.now();
-    let allowed = true;
     let resetSeconds = 0;
+
+    // Verifica tudo antes de incrementar qualquer regra.
+    let allowed = true;
+    for (const rule of rules) {
+      const current = data.rateLimits[rule.key];
+      if (current && current.resetAt >= now && current.count >= rule.limit) {
+        allowed = false;
+        resetSeconds = Math.max(resetSeconds, Math.ceil((current.resetAt - now) / 1000));
+      }
+    }
+    if (!allowed) {
+      for (const [key, value] of Object.entries(data.rateLimits)) {
+        if (value.resetAt < now) delete data.rateLimits[key];
+      }
+      saveDB(data);
+      return { allowed: false, resetSeconds };
+    }
 
     for (const rule of rules) {
       const current = data.rateLimits[rule.key];
@@ -257,21 +311,15 @@ export const db = {
         resetSeconds = Math.max(resetSeconds, Math.ceil(rule.windowMs / 1000));
         continue;
       }
-      if (current.count >= rule.limit) {
-        allowed = false;
-        resetSeconds = Math.max(resetSeconds, Math.ceil((current.resetAt - now) / 1000));
-        continue;
-      }
       current.count += 1;
       resetSeconds = Math.max(resetSeconds, Math.ceil((current.resetAt - now) / 1000));
     }
 
-    // Poda entradas antigas
     for (const [key, value] of Object.entries(data.rateLimits)) {
       if (value.resetAt < now) delete data.rateLimits[key];
     }
     saveDB(data);
-    return { allowed, resetSeconds };
+    return { allowed: true, resetSeconds };
   },
 
   rateKey(scope: string, identifier: string): string {
@@ -299,10 +347,13 @@ export const db = {
 
   deleteMotorista(userId: string, id: string): boolean {
     const data = loadDB();
-    const before = data.motoristas.length;
-    data.motoristas = data.motoristas.filter((m) => !(m.id === id && m.userId === userId));
+    const target = data.motoristas.find((m) => m.id === id && m.userId === userId);
+    if (!target) return false;
+    data.motoristas = data.motoristas.filter((m) => m.id !== id);
+    data.consultas = data.consultas.filter((c) => !(c.userId === userId && c.payloadHash === target.payloadHash));
     saveDB(data);
-    return data.motoristas.length < before;
+    pruneUnreferencedPhotos(referencedPhotos(data));
+    return true;
   },
 
   // ── Veículos (CRLV-e) ──────────────────────────────
@@ -326,10 +377,13 @@ export const db = {
 
   deleteVeiculo(userId: string, id: string): boolean {
     const data = loadDB();
-    const before = data.veiculos.length;
-    data.veiculos = data.veiculos.filter((v) => !(v.id === id && v.userId === userId));
+    const target = data.veiculos.find((v) => v.id === id && v.userId === userId);
+    if (!target) return false;
+    data.veiculos = data.veiculos.filter((v) => v.id !== id);
+    data.consultas = data.consultas.filter((c) => !(c.userId === userId && c.payloadHash === target.payloadHash));
     saveDB(data);
-    return data.veiculos.length < before;
+    pruneUnreferencedPhotos(referencedPhotos(data));
+    return true;
   },
 
   // ── Check-in / portaria ────────────────────────────
@@ -368,9 +422,21 @@ export const db = {
       createdAt: new Date().toISOString(),
     };
     data.consultas.push(record);
-    // Mantém as últimas 2.000 consultas por instalação
-    if (data.consultas.length > 2000) data.consultas = data.consultas.slice(-2000);
+    const cutoff = Date.now() - retentionDays() * 24 * 60 * 60 * 1000;
+    data.consultas = data.consultas.filter((c) => new Date(c.createdAt).getTime() >= cutoff);
+    const perUser = data.consultas.filter((c) => c.userId === record.userId);
+    if (perUser.length > maxConsultasPerUser()) {
+      const excess = new Set(
+        perUser
+          .slice()
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+          .slice(0, perUser.length - maxConsultasPerUser())
+          .map((c) => c.id),
+      );
+      data.consultas = data.consultas.filter((c) => !excess.has(c.id));
+    }
     saveDB(data);
+    pruneUnreferencedPhotos(referencedPhotos(data));
     return record;
   },
 };
