@@ -1,0 +1,24 @@
+services:
+  viofrota:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3000}
+      DATA_DIR: /app/.data
+      VIO_API_URL: ${VIO_API_URL:-https://consulta.dev.br}
+      VIO_API_KEY: ${VIO_API_KEY:?configure VIO_API_KEY no .env}
+      SESSION_SECRET: ${SESSION_SECRET:?configure SESSION_SECRET no .env}
+      OTP_HASH_SECRET: ${OTP_HASH_SECRET:-${SESSION_SECRET}}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      MIN_DRIVER_AGE: ${MIN_DRIVER_AGE:-18}
+    volumes:
+      - viofrota-data:/app/.data
+    restart: unless-stopped
+
+volumes:
+  viofrota-data:

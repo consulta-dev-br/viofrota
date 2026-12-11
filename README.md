@@ -1,0 +1,100 @@
+# viofrota 🚚
+
+SaaS **open source** de validação de documentos brasileiros via QR Code VIO — CNH, CIN e CRLV-e — para frotas, locadoras, apps de transporte e portaria.
+
+Construído sobre a API do [consulta.dev.br](https://consulta.dev.br), na mesma pegada da plataforma: **Next.js + login passwordless (OTP por e-mail) + Docker**.
+
+## Casos de uso
+
+| Fluxo | O que faz |
+|---|---|
+| **Motoristas (CNH/CIN)** | Lê o QR Code no cadastro e preenche nome, CPF, nascimento, nº do documento — com checagem de idade, CPF e vencimento |
+| **Veículos (CRLV-e)** | Valida placa, Renavam, chassi, marca/modelo, ano e proprietário; confere a placa informada no formulário contra o documento |
+| **Frotas / transporte** | Motorista + veículo no mesmo fluxo de aprovação |
+| **Check-in / portaria** | Leitura rápida de CNH/CIN com sugestão de liberação (a decisão final é do sistema do cliente) |
+| **Demo da API** | Mostra o JSON bruto que a API do consulta.dev.br retorna — material didático de integração |
+
+## Arquitetura
+
+```
+App (foto/QR) ──payload base64──► viofrota (Next.js) ──X-API-Key──► API consulta.dev.br
+                                        │
+                                        ├── regras: idade, CPF, placa, vencimento
+                                        ├── persistência (.data/db.json)
+                                        └── resposta JSON ao painel
+```
+
+- A chave da API fica **somente no servidor** (nunca no navegador).
+- Decodificação do QR acontece no navegador (`zxing-wasm`); só o payload viaja.
+- Rate limit por usuário + hash do payload (não reprocessa repetido).
+
+## Rodando
+
+### Local
+
+```bash
+cp .env.example .env
+# edite .env: VIO_API_KEY (crie em consulta.dev.br/dashboard) e SESSION_SECRET (openssl rand -hex 32)
+npm ci
+npm run dev
+```
+
+> Sem `SMTP_HOST`, o código OTP sai no console do terminal (apenas em desenvolvimento).
+
+### Docker
+
+```bash
+cp .env.example .env   # configure VIO_API_KEY e SESSION_SECRET
+docker compose up --build
+```
+
+Acesse `http://localhost:3000`. Os dados ficam no volume `viofrota-data`.
+
+## Login passwordless
+
+Mesmo fluxo do consulta.dev.br: e-mail → código de 6 dígitos (10 min, máx. 5 tentativas) → sessão em cookie `__Host-vf_session` (httpOnly, sameSite strict). Rate limit por IP e por e-mail nas requisições de OTP.
+
+## Estrutura
+
+```
+src/
+├── app/
+│   ├── page.tsx                 # landing
+│   ├── auth/page.tsx            # login passwordless
+│   ├── dashboard/               # resumo, motoristas, veículos, check-in, demo
+│   └── api/v1/
+│       ├── auth/                # request-otp, verify-otp, logout
+│       ├── decode/              # demonstração do contrato da API
+│       ├── motoristas/          # CRUD + validação CNH/CIN
+│       ├── veiculos/            # CRUD + validação CRLV-e
+│       └── checkin/             # registro de acesso com regra
+├── components/QrCapture.tsx     # leitura de QR via câmera/arquivo
+└── lib/
+    ├── vio-client.ts            # cliente da API consulta.dev.br
+    ├── rules.ts                 # regras: idade, CPF, placa, vencimento
+    ├── db.ts                    # armazenamento JSON
+    ├── auth.ts / security.ts    # OTP, sessões, cripto
+    └── mail.ts                  # envio de OTP (SMTP)
+```
+
+## Contrato da API usada
+
+```bash
+curl -X POST https://consulta.dev.br/api/v1/decode/payload \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: SUA_CHAVE" \
+  -d '{"payload_base64":"<BASE64_DO_QR>","include_photo_base64":false}'
+```
+
+A resposta traz `data` (campos do documento), `metadata.template_name` (documento identificado automaticamente — não é preciso dizer se é CNH ou CIN) e opcionalmente a foto.
+
+## Segurança
+
+- Segredos só via ambiente (`.env` nunca versionado; `.data/` ignorado).
+- OTP com hash HMAC, expiração e limite de tentativas.
+- Body limit, validação Zod em toda rota, rate limit por escopo.
+- Antes de publicar: `npm run security:check` (lint + typecheck + test + build).
+
+## Licença
+
+MIT

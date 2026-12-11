@@ -1,0 +1,29 @@
+import { z } from "zod";
+
+const email = z.string().trim().toLowerCase().email("Informe um e-mail válido").max(254);
+const otpCode = z.string().regex(/^\d{6}$/, "Código deve ter 6 dígitos");
+
+export const requestOtpSchema = z.object({ email });
+
+export const verifyOtpSchema = z.object({ email, code: otpCode });
+
+/** Payload Base64 do QR Code VIO (limite de 256 KB em base64). */
+export const decodeSchema = z.object({
+  payload_base64: z.string().min(16).max(256_000),
+  include_photo_base64: z.boolean().optional().default(false),
+});
+
+export const motoristaSchema = z.object({
+  payload_base64: z.string().min(16).max(256_000),
+});
+
+export const veiculoSchema = z.object({
+  payload_base64: z.string().min(16).max(256_000),
+  placa_informada: z.string().trim().max(10).optional(),
+});
+
+export const checkinSchema = z.object({
+  payload_base64: z.string().min(16).max(256_000),
+  /** Regra de liberação vinda do sistema do cliente (decisão final é dele). */
+  regra_idade_minima: z.number().int().min(0).max(120).optional(),
+});
