@@ -12,6 +12,7 @@ interface Motorista {
   tipoDocumento: string;
   categoria?: string;
   validade?: string;
+  photoFile?: string;
   createdAt: string;
 }
 
@@ -97,9 +98,21 @@ export default function MotoristasPage() {
         ) : (
           <ul className="divide-y divide-border">
             {motoristas.map((m) => (
-              <li key={m.id} className="flex items-center justify-between gap-4 px-6 py-4">
-                <div>
-                  <p className="font-semibold">{m.nome}</p>
+              <li key={m.id} className="flex items-center gap-4 px-4 py-4 sm:px-6">
+                {m.photoFile ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={`/api/v1/foto?nome=${encodeURIComponent(m.photoFile)}`}
+                    alt={`Foto de ${m.nome}`}
+                    className="h-14 w-14 flex-shrink-0 rounded-xl border border-border object-cover"
+                  />
+                ) : (
+                  <div className="flex h-14 w-14 flex-shrink-0 items-center justify-center rounded-xl border border-border bg-muted text-xl">
+                    👤
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold">{m.nome}</p>
                   <p className="text-xs text-muted-foreground">
                     {m.tipoDocumento.toUpperCase()} · {m.documento} · CPF {m.cpf}
                     {m.validade ? ` · val. ${m.validade}` : ""}
@@ -107,7 +120,7 @@ export default function MotoristasPage() {
                 </div>
                 <button
                   onClick={() => remove(m.id)}
-                  className="text-xs font-semibold text-destructive hover:underline"
+                  className="flex-shrink-0 text-xs font-semibold text-destructive hover:underline"
                 >
                   Remover
                 </button>

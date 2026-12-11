@@ -17,6 +17,11 @@ const CARDS = [
     description: "Leitura rápida de documento com sugestão de liberação para o seu sistema decidir.",
   },
   {
+    href: "/dashboard/consultas",
+    title: "Consultas",
+    description: "Histórico completo de todas as leituras — campos, foto do documento, sucesso ou falha.",
+  },
+  {
     href: "/dashboard/demo",
     title: "Demo da API",
     description: "Chame /api/v1/decode e veja o JSON bruto que a API do consulta.dev.br retorna.",

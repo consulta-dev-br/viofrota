@@ -82,8 +82,7 @@ export function normalizePlaca(placa: string): string {
   return placa.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
 }
 
-/** Resultado de uma validação de motorista (CNH/CIN). */
-export interface MotoristaValidation {
+/** Resultado de uma validação de motorista (CNH/CIN). */export interface MotoristaValidation {
   nome: string | null;
   cpf: string | null;
   dataNascimento: string | null;

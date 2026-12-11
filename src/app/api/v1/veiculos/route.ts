@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { decodePayload, VioClientError } from "@/lib/vio-client";
 import { validateVeiculo } from "@/lib/rules";
+import { toStringFields } from "@/lib/audit";
 import { apiResponse, errorResponse, readJson } from "@/lib/request-security";
 import { veiculoSchema } from "@/lib/schemas";
 import { requireUser } from "@/lib/require-user";
@@ -16,17 +17,40 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  let user: { id: string; email: string; createdAt: string } | null = null;
+  let payloadHash = "";
   try {
-    const user = await requireUser();
+    user = await requireUser();
     const { payload_base64, placa_informada } = await readJson(request, veiculoSchema);
+    payloadHash = sha256(payload_base64).slice(0, 32);
 
     const result = await decodePayload(payload_base64, false);
+
     if (!result.success) {
+      db.saveConsulta({
+        userId: user.id,
+        fluxo: "veiculo",
+        sucesso: false,
+        erro: result.error || "Falha de decodificação",
+        campos: {},
+        payloadHash,
+      });
       return apiResponse({ success: false, error: result.error || "Não foi possível decodificar o documento" }, { status: 400 });
     }
 
     const validation = validateVeiculo(result.data || {}, placa_informada);
+
     if (validation.problemas.length > 0) {
+      db.saveConsulta({
+        userId: user.id,
+        fluxo: "veiculo",
+        sucesso: false,
+        erro: "Validação recusada",
+        templateName: result.metadata?.template_name,
+        campos: toStringFields(result.data || {}),
+        payloadHash,
+        problemas: validation.problemas,
+      });
       return apiResponse(
         {
           success: false,
@@ -49,13 +73,30 @@ export async function POST(request: Request) {
       cor: validation.cor || undefined,
       proprietario: validation.proprietario!,
       placaConfere: validation.placaConfere,
-      payloadHash: sha256(payload_base64).slice(0, 32),
+      payloadHash,
       templateName: result.metadata?.template_name,
+    });
+
+    db.saveConsulta({
+      userId: user.id,
+      fluxo: "veiculo",
+      sucesso: true,
+      templateName: result.metadata?.template_name,
+      campos: toStringFields(result.data || {}),
+      payloadHash,
     });
 
     return apiResponse({ success: true, veiculo: record, validation });
   } catch (error) {
-    if (error instanceof VioClientError) {
+    if (error instanceof VioClientError && user) {
+      db.saveConsulta({
+        userId: user.id,
+        fluxo: "veiculo",
+        sucesso: false,
+        erro: error.message,
+        campos: {},
+        payloadHash,
+      });
       return apiResponse({ success: false, error: error.message, code: error.code }, { status: 502 });
     }
     return errorResponse(error);

@@ -10,6 +10,7 @@ interface Checkin {
   tipoDocumento: string;
   liberado: boolean;
   motivo: string;
+  photoFile?: string;
   createdAt: string;
 }
 
@@ -110,17 +111,27 @@ export default function CheckinPage() {
         ) : (
           <ul className="divide-y divide-border">
             {checkins.map((c) => (
-              <li key={c.id} className="flex items-center justify-between gap-4 px-6 py-3">
-                <div>
-                  <p className="font-semibold">
+              <li key={c.id} className="flex items-center gap-3 px-4 py-3 sm:px-6">
+                {c.photoFile ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={`/api/v1/foto?nome=${encodeURIComponent(c.photoFile)}`}
+                    alt=""
+                    className="h-12 w-12 flex-shrink-0 rounded-xl border border-border object-cover"
+                  />
+                ) : (
+                  <span className="text-lg">{c.liberado ? "🟢" : "🔴"}</span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold">
                     {c.liberado ? "🟢" : "🔴"} {c.nome}
                   </p>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="truncate text-xs text-muted-foreground">
                     {c.tipoDocumento.toUpperCase()} · {c.documento} · {c.motivo}
                   </p>
                 </div>
-                <span className="text-xs text-muted-foreground">
-                  {new Date(c.createdAt).toLocaleString("pt-BR")}
+                <span className="flex-shrink-0 text-xs text-muted-foreground">
+                  {new Date(c.createdAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
                 </span>
               </li>
             ))}

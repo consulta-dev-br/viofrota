@@ -1,10 +1,12 @@
 import { db } from "@/lib/db";
 import { decodePayload, VioClientError } from "@/lib/vio-client";
 import { validateMotorista } from "@/lib/rules";
+import { toStringFields } from "@/lib/audit";
 import { apiResponse, errorResponse, readJson } from "@/lib/request-security";
 import { motoristaSchema } from "@/lib/schemas";
 import { requireUser } from "@/lib/require-user";
 import { sha256 } from "@/lib/security";
+import { savePhoto } from "@/lib/photos";
 
 export async function GET() {
   try {
@@ -16,17 +18,42 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  let user: { id: string; email: string; createdAt: string } | null = null;
+  let payloadHash = "";
   try {
-    const user = await requireUser();
+    user = await requireUser();
     const { payload_base64 } = await readJson(request, motoristaSchema);
+    payloadHash = sha256(payload_base64).slice(0, 32);
 
-    const result = await decodePayload(payload_base64, false);
+    const result = await decodePayload(payload_base64, true);
+
     if (!result.success) {
+      db.saveConsulta({
+        userId: user.id,
+        fluxo: "motorista",
+        sucesso: false,
+        erro: result.error || "Falha de decodificação",
+        campos: {},
+        payloadHash,
+      });
       return apiResponse({ success: false, error: result.error || "Não foi possível decodificar o documento" }, { status: 400 });
     }
 
     const validation = validateMotorista(result.data || {}, result.metadata?.template_name);
+    const photoFile = result.photo_base64 ? savePhoto(user.id, payloadHash, result.photo_base64) : undefined;
+
     if (validation.problemas.length > 0) {
+      db.saveConsulta({
+        userId: user.id,
+        fluxo: "motorista",
+        sucesso: false,
+        erro: "Validação recusada",
+        templateName: result.metadata?.template_name,
+        campos: toStringFields(result.data || {}),
+        payloadHash,
+        photoFile,
+        problemas: validation.problemas,
+      });
       return apiResponse(
         {
           success: false,
@@ -48,13 +75,32 @@ export async function POST(request: Request) {
       tipoDocumento: validation.tipoDocumento,
       categoria: validation.categoria || undefined,
       validade: validation.validade || undefined,
-      payloadHash: sha256(payload_base64).slice(0, 32),
+      payloadHash,
+      photoFile,
       templateName: result.metadata?.template_name,
+    });
+
+    db.saveConsulta({
+      userId: user.id,
+      fluxo: "motorista",
+      sucesso: true,
+      templateName: result.metadata?.template_name,
+      campos: toStringFields(result.data || {}),
+      payloadHash,
+      photoFile,
     });
 
     return apiResponse({ success: true, motorista: record, validation });
   } catch (error) {
-    if (error instanceof VioClientError) {
+    if (error instanceof VioClientError && user) {
+      db.saveConsulta({
+        userId: user.id,
+        fluxo: "motorista",
+        sucesso: false,
+        erro: error.message,
+        campos: {},
+        payloadHash,
+      });
       return apiResponse({ success: false, error: error.message, code: error.code }, { status: 502 });
     }
     return errorResponse(error);

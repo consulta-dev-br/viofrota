@@ -1,9 +1,11 @@
 import { db } from "@/lib/db";
 import { decodePayload, VioClientError } from "@/lib/vio-client";
+import { toStringFields } from "@/lib/audit";
 import { apiResponse, errorResponse, readJson } from "@/lib/request-security";
 import { decodeSchema } from "@/lib/schemas";
 import { requireUser } from "@/lib/require-user";
 import { sha256 } from "@/lib/security";
+import { savePhoto } from "@/lib/photos";
 
 /**
  * Endpoint de demonstração do contrato da API Consulta.dev.br:
@@ -11,9 +13,12 @@ import { sha256 } from "@/lib/security";
  * Útil para ensinar a integração sem duplicar a chamada no cliente.
  */
 export async function POST(request: Request) {
+  let user: { id: string; email: string; createdAt: string } | null = null;
+  let payloadHash = "";
   try {
-    const user = await requireUser();
+    user = await requireUser();
     const { payload_base64, include_photo_base64 } = await readJson(request, decodeSchema);
+    payloadHash = sha256(payload_base64).slice(0, 32);
 
     const rate = db.consumeRateLimits([
       { key: db.rateKey("decode-user", user.id), limit: 30, windowMs: 60_000 },
@@ -26,17 +31,33 @@ export async function POST(request: Request) {
     }
 
     const result = await decodePayload(payload_base64, include_photo_base64);
+    const photoFile = result.success && result.photo_base64 ? savePhoto(user.id, payloadHash, result.photo_base64) : undefined;
 
-    if (result.success) {
-      db.consumeRateLimits([{ key: db.rateKey("decode-success-user", user.id), limit: 60, windowMs: 60_000 }]);
-    }
+    db.saveConsulta({
+      userId: user.id,
+      fluxo: "decode",
+      sucesso: result.success,
+      erro: result.success ? undefined : result.error,
+      templateName: result.metadata?.template_name,
+      campos: result.success ? toStringFields(result.data || {}) : {},
+      payloadHash,
+      photoFile,
+    });
 
     return apiResponse(
-      { ...result, payload_hash: sha256(payload_base64).slice(0, 32) },
+      { ...result, payload_hash: payloadHash, photo_file: photoFile || null },
       { status: result.success ? 200 : 400 },
     );
   } catch (error) {
-    if (error instanceof VioClientError) {
+    if (error instanceof VioClientError && user) {
+      db.saveConsulta({
+        userId: user.id,
+        fluxo: "decode",
+        sucesso: false,
+        erro: error.message,
+        campos: {},
+        payloadHash,
+      });
       return apiResponse({ success: false, error: error.message, code: error.code }, { status: 502 });
     }
     return errorResponse(error);

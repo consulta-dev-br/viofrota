@@ -44,6 +44,7 @@ interface StoredMotorista {
   categoria?: string;
   validade?: string;
   payloadHash: string;
+  photoFile?: string;
   templateName?: string;
   createdAt: string;
 }
@@ -72,6 +73,23 @@ interface StoredCheckin {
   tipoDocumento: string;
   liberado: boolean;
   motivo: string;
+  photoFile?: string;
+  createdAt: string;
+}
+
+/** Auditoria: TODA consulta realizada (sucesso ou falha) fica registrada. */
+interface StoredConsulta {
+  id: string;
+  userId: string;
+  fluxo: "motorista" | "veiculo" | "checkin" | "decode";
+  sucesso: boolean;
+  erro?: string;
+  templateName?: string;
+  /** Campos completos decodificados do documento. */
+  campos: Record<string, string>;
+  payloadHash: string;
+  photoFile?: string;
+  problemas?: string[];
   createdAt: string;
 }
 
@@ -83,6 +101,7 @@ interface DatabaseSchema {
   motoristas: StoredMotorista[];
   veiculos: StoredVeiculo[];
   checkins: StoredCheckin[];
+  consultas: StoredConsulta[];
 }
 
 const EMPTY: DatabaseSchema = {
@@ -93,6 +112,7 @@ const EMPTY: DatabaseSchema = {
   motoristas: [],
   veiculos: [],
   checkins: [],
+  consultas: [],
 };
 
 function dataDir(): string {
@@ -331,6 +351,28 @@ export const db = {
     saveDB(data);
     return record;
   },
+
+  // ── Histórico de consultas (auditoria completa) ────
+  listConsultas(userId: string, limit = 50): StoredConsulta[] {
+    return loadDB()
+      .consultas.filter((c) => c.userId === userId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, Math.min(limit, 200));
+  },
+
+  saveConsulta(consulta: Omit<StoredConsulta, "id" | "createdAt">): StoredConsulta {
+    const data = loadDB();
+    const record: StoredConsulta = {
+      ...consulta,
+      id: randomId("cons"),
+      createdAt: new Date().toISOString(),
+    };
+    data.consultas.push(record);
+    // Mantém as últimas 2.000 consultas por instalação
+    if (data.consultas.length > 2000) data.consultas = data.consultas.slice(-2000);
+    saveDB(data);
+    return record;
+  },
 };
 
 export type {
@@ -338,4 +380,5 @@ export type {
   StoredVeiculo,
   StoredCheckin,
   StoredUser,
+  StoredConsulta,
 };
