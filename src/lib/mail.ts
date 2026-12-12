@@ -1,14 +1,14 @@
 import nodemailer from "nodemailer";
+import { hyvorConfigured, sendEmailViaHyvorRelay } from "./hyvor-relay";
 
 type SmtpTransport = ReturnType<typeof nodemailer.createTransport>;
 
 let transport: SmtpTransport | null = null;
-let warned = false;
 
 function getTransport(): SmtpTransport | null {
   if (transport) return transport;
   const host = process.env.SMTP_HOST;
-  const from = process.env.SMTP_FROM;
+  const from = process.env.SMTP_FROM || process.env.PLATFORM_EMAIL_FROM_EMAIL;
   if (!host || !from) return null;
 
   const port = Number.parseInt(process.env.SMTP_PORT || "587", 10);
@@ -29,7 +29,7 @@ function escapeHtml(value: string): string {
 export function otpEmailHtml(code: string): string {
   return `<!DOCTYPE html>
 <html lang="pt-BR"><body style="margin:0;background:#f4f7f8;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#17212b">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:40px 10px;background:#f4f7f8">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f4f7f8;padding:40px 10px">
 <tr><td align="center">
 <table role="presentation" width="420" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:16px;padding:32px">
 <tr><td>
@@ -43,38 +43,91 @@ export function otpEmailHtml(code: string): string {
 </body></html>`;
 }
 
-/** E-mail texto puro (alertas). Em produção sem SMTP, falha — nunca simula envio. */
-export async function sendTextEmail(to: string, subject: string, text: string): Promise<void> {
-  const smtp = getTransport();
-  if (!smtp) {
-    if (process.env.NODE_ENV === "production") {
-      throw new Error("SMTP não configurado: e-mail não pode ser entregue");
-    }
-    console.info(`[mail:dev] para=${to} assunto="${subject}"\n${text}`);
-    return;
-  }
-  await smtp.sendMail({ from: process.env.SMTP_FROM, to, subject, text });
+export interface EmailProviderStatus {
+  hyvorConfigured: boolean;
+  smtpConfigured: boolean;
+  fromEmail: string;
+  fromName: string;
+  mode: "hyvor" | "smtp" | "dev-log" | "unconfigured";
 }
 
-/** Envia o OTP. Sem SMTP configurado (dev), imprime no console. */
-export async function sendOtpEmail(to: string, code: string): Promise<void> {
-  const smtp = getTransport();
-  if (!smtp) {
-    if (process.env.NODE_ENV === "production") {
-      throw new Error("SMTP não configurado: OTP não pode ser entregue nem registrado em log");
+/** Status do provedor de e-mail (sem segredos) para painel/diagnóstico. */
+export function getEmailProviderStatus(): EmailProviderStatus {
+  const hyvor = hyvorConfigured();
+  const smtp = Boolean(process.env.SMTP_HOST && (process.env.SMTP_FROM || process.env.PLATFORM_EMAIL_FROM_EMAIL));
+  return {
+    hyvorConfigured: hyvor,
+    smtpConfigured: smtp,
+    fromEmail: process.env.PLATFORM_EMAIL_FROM_EMAIL || process.env.SMTP_FROM || "nao-responda@agende.ee",
+    fromName: "viofrota",
+    mode: hyvor ? "hyvor" : smtp ? "smtp" : process.env.NODE_ENV === "production" ? "unconfigured" : "dev-log",
+  };
+}
+
+interface TransactionalEmail {
+  to: string;
+  subject: string;
+  text: string;
+  html?: string;
+  logLabel: string;
+}
+
+/**
+ * Entrega transacional no padrão do consulta.dev.br:
+ * 1) Hyvor Relay (se HYVOR_RELAY_API_KEY configurada), 2) SMTP como fallback,
+ * 3) apenas em desenvolvimento sem provedor: log no console (nunca em produção).
+ */
+async function deliverTransactionalEmail({ to, subject, text, html, logLabel }: TransactionalEmail): Promise<void> {
+  let relayError: string | undefined;
+
+  if (hyvorConfigured()) {
+    const relayResult = await sendEmailViaHyvorRelay({
+      to,
+      subject,
+      bodyText: text,
+      bodyHtml: html,
+      fromName: "viofrota",
+    });
+    if (relayResult.success) {
+      console.log(`[Email] ${logLabel} enviado via Hyvor Relay para ${to} (messageId: ${relayResult.messageId})`);
+      return;
     }
-    if (!warned) {
-      console.warn("[mail] SMTP não configurado — código OTP no console (apenas desenvolvimento)");
-      warned = true;
-    }
-    console.info(`[otp] ${to} → ${code}`);
+    relayError = relayResult.error || "falha desconhecida";
+    console.warn(`[Email] Falha no Hyvor Relay: ${relayError}. Tentando SMTP.`);
+  }
+
+  const smtpTransport = getTransport();
+  if (smtpTransport) {
+    const from = process.env.SMTP_FROM || process.env.PLATFORM_EMAIL_FROM_EMAIL || "nao-responda@agende.ee";
+    await smtpTransport.sendMail({ from, to, subject, text, html });
+    console.log(`[Email] ${logLabel} enviado via SMTP para ${to}`);
     return;
   }
-  await smtp.sendMail({
-    from: process.env.SMTP_FROM,
+
+  if (relayError) {
+    throw new Error(`Hyvor Relay não enviou o e-mail: ${relayError}`);
+  }
+
+  if (process.env.NODE_ENV !== "production") {
+    console.info(`[DEV EMAIL] ${logLabel} para ${to}\nAssunto: ${subject}\n${text}`);
+    return;
+  }
+
+  throw new Error("Nenhum provedor de e-mail está configurado (defina HYVOR_RELAY_API_KEY ou SMTP_*)");
+}
+
+/** E-mail texto puro (alertas de vencimento). */
+export async function sendTextEmail(to: string, subject: string, text: string): Promise<void> {
+  await deliverTransactionalEmail({ to, subject, text, logLabel: "Alerta" });
+}
+
+/** Envia o OTP. Sem provedor em desenvolvimento, imprime no console. */
+export async function sendOtpEmail(to: string, code: string): Promise<void> {
+  await deliverTransactionalEmail({
     to,
     subject: "Seu código de acesso — viofrota",
     text: `Seu código de acesso: ${code}. Ele expira em 10 minutos.`,
     html: otpEmailHtml(code),
+    logLabel: "OTP",
   });
 }

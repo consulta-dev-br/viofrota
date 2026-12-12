@@ -255,7 +255,7 @@ describe("OTP ponta a ponta", () => {
       spy.mockRestore();
     }
     expect(res!.status).toBe(200);
-    const code = /\[otp\].*?(\d{6})/.exec(logged.join("\n"))?.[1];
+    const code = /código de acesso[^\d]*(\d{6})/i.exec(logged.join("\n"))?.[1];
     expect(code).toBeTruthy();
 
     const wrong = await verifyOtp(req("/api/v1/auth/verify-otp", { email: "otp@exemplo.com", code: "000000" }));
@@ -277,7 +277,7 @@ describe("OTP ponta a ponta", () => {
     } finally {
       spy.mockRestore();
     }
-    const code = /\[otp\].*?(\d{6})/.exec(logged.join("\n"))?.[1];
+    const code = /código de acesso[^\d]*(\d{6})/i.exec(logged.join("\n"))?.[1];
     for (let i = 0; i < 5; i++) {
       const r = await verifyOtp(req("/api/v1/auth/verify-otp", { email: "lock@exemplo.com", code: "111111" }));
       expect(r.status).toBe(400);

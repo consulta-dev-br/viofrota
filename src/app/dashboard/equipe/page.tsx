@@ -26,6 +26,7 @@ export default function EquipePage() {
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("operator");
   const [feedback, setFeedback] = useState<{ type: "ok" | "erro"; text: string } | null>(null);
+  const [emailStatus, setEmailStatus] = useState<{ mode: string; fromEmail: string; fromName: string; hyvorConfigured: boolean; smtpConfigured: boolean } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -42,6 +43,13 @@ export default function EquipePage() {
 
   useEffect(() => {
     void load();
+    void (async () => {
+      try {
+        const res = await fetch("/api/v1/email/status");
+        const data = await res.json();
+        if (data.success) setEmailStatus(data.email);
+      } catch { /* diagnóstico opcional */ }
+    })();
   }, [load]);
 
   async function createOrg(e: React.FormEvent) {
@@ -95,6 +103,21 @@ export default function EquipePage() {
       {feedback && (
         <p className={`rounded-xl p-3 text-sm font-medium ${feedback.type === "ok" ? "bg-success/10 text-success" : "bg-destructive/10 text-destructive"}`}>{feedback.text}</p>
       )}
+
+      <div className="rounded-2xl border border-border bg-card p-6">
+        <h2 className="font-bold">E-mail transacional</h2>
+        {emailStatus ? (
+          <p className="mt-1 text-sm text-muted-foreground">
+            Provedor ativo: <strong className="text-foreground">{emailStatus.mode === "hyvor" ? "Hyvor Relay" : emailStatus.mode === "smtp" ? "SMTP" : emailStatus.mode}</strong>
+            {" "}· remetente {emailStatus.fromName} &lt;{emailStatus.fromEmail}&gt;
+            {!emailStatus.hyvorConfigured && !emailStatus.smtpConfigured && emailStatus.mode === "unconfigured" && (
+              <span className="text-destructive"> — configure HYVOR_RELAY_API_KEY ou SMTP_* no servidor</span>
+            )}
+          </p>
+        ) : (
+          <p className="mt-1 text-sm text-muted-foreground">Verificando provedor…</p>
+        )}
+      </div>
 
       <form onSubmit={createOrg} className="space-y-3 rounded-2xl border border-border bg-card p-6">
         <h2 className="font-bold">Nova organização</h2>
