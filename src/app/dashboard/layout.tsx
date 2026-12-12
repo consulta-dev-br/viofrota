@@ -12,6 +12,7 @@ const NAV = [
   { href: "/dashboard/checkin", label: "Check-in" },
   { href: "/dashboard/consultas", label: "Consultas" },
   { href: "/dashboard/webhooks", label: "Webhooks" },
+  { href: "/dashboard/vencimentos", label: "Vencimentos" },
   { href: "/dashboard/equipe", label: "Equipe" },
   { href: "/dashboard/api-keys", label: "Chaves API" },
   { href: "/dashboard/demo", label: "Demo" },

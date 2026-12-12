@@ -22,6 +22,11 @@ const CARDS = [
     description: "Histórico completo de todas as leituras — campos, foto do documento, sucesso ou falha.",
   },
   {
+    href: "/dashboard/vencimentos",
+    title: "Vencimentos",
+    description: "CNH/CIN a vencer ou vencidos na janela escolhida, com resumo por e-mail.",
+  },
+  {
     href: "/dashboard/webhooks",
     title: "Webhooks",
     description: "Receba cada consulta no seu CRM/ERP com assinatura HMAC, retry e log de entrega.",

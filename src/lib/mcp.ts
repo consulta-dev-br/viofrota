@@ -6,6 +6,7 @@ import { savePhoto } from "./photos";
 import { sha256 } from "./security";
 import { assertCanWrite, assertScope, type ActorContext } from "./require-user";
 import { dispatchWebhooksForUser } from "./webhook";
+import { getExpiringItems, expirySummary } from "./expiry";
 
 /**
  * Servidor MCP do viofrota (JSON-RPC 2.0 sobre HTTP, stateless).
@@ -85,6 +86,16 @@ const TOOLS: ToolDef[] = [
     inputSchema: {
       type: "object",
       properties: { limit: { type: "number", default: 20 } },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "viofrota.list_expiring_documents",
+    description: "Lista documentos (CNH/CIN) vencidos ou vencendo na janela em dias.",
+    scope: "consultas:read",
+    inputSchema: {
+      type: "object",
+      properties: { dias: { type: "number", default: 90 } },
       additionalProperties: false,
     },
   },
@@ -281,6 +292,12 @@ async function callTool(ctx: ActorContext, name: string, args: Record<string, un
     case "viofrota.list_consultas": {
       const limit = typeof args.limit === "number" && args.limit > 0 ? Math.min(Math.floor(args.limit), 100) : 20;
       return { consultas: db.listConsultas(ctx.orgId, limit) };
+    }
+
+    case "viofrota.list_expiring_documents": {
+      const dias = typeof args.dias === "number" && args.dias > 0 ? Math.min(Math.floor(args.dias), 365) : 90;
+      const items = getExpiringItems(ctx.orgId, dias);
+      return { items, summary: expirySummary(items) };
     }
 
     case "viofrota.render_consulta_card": {

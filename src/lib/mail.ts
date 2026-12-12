@@ -43,6 +43,19 @@ export function otpEmailHtml(code: string): string {
 </body></html>`;
 }
 
+/** E-mail texto puro (alertas). Em produção sem SMTP, falha — nunca simula envio. */
+export async function sendTextEmail(to: string, subject: string, text: string): Promise<void> {
+  const smtp = getTransport();
+  if (!smtp) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("SMTP não configurado: e-mail não pode ser entregue");
+    }
+    console.info(`[mail:dev] para=${to} assunto="${subject}"\n${text}`);
+    return;
+  }
+  await smtp.sendMail({ from: process.env.SMTP_FROM, to, subject, text });
+}
+
 /** Envia o OTP. Sem SMTP configurado (dev), imprime no console. */
 export async function sendOtpEmail(to: string, code: string): Promise<void> {
   const smtp = getTransport();
