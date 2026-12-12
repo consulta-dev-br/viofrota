@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { CalendarClock, Car, ClipboardList, Fuel, Gauge, Wrench, type LucideIcon } from "lucide-react";
 
 interface Veiculo {
   id: string;
@@ -121,16 +122,21 @@ export default function FrotaPage() {
 
       {summary && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          {[
-            ["Veículos", String(summary.vehicles)],
-            ["Combustível (30d)", brl(summary.fuelSpendCents)],
-            ["Custo/km", summary.costPerKmCents === null ? "—" : brl(summary.costPerKmCents)],
-            ["Ocorrências abertas", String(summary.openOccurrences)],
-            ["Docs a vencer", String(summary.expiringDocuments)],
-            ["Manutenções devidas", String(summary.maintenanceDue)],
-          ].map(([label, value]) => (
+          {(
+            [
+              [Car, "Veículos", String(summary.vehicles)],
+              [Fuel, "Combustível (30d)", brl(summary.fuelSpendCents)],
+              [Gauge, "Custo/km", summary.costPerKmCents === null ? "—" : brl(summary.costPerKmCents)],
+              [ClipboardList, "Ocorrências abertas", String(summary.openOccurrences)],
+              [CalendarClock, "Docs a vencer", String(summary.expiringDocuments)],
+              [Wrench, "Manutenções devidas", String(summary.maintenanceDue)],
+            ] as Array<[LucideIcon, string, string]>
+          ).map(([Icon, label, value]) => (
             <div key={label} className="rounded-2xl border border-border bg-card p-4">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">{label}</p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">{label}</p>
+                <Icon className="h-4 w-4 text-accent" aria-hidden />
+              </div>
               <p className="mt-1 text-lg font-extrabold">{value}</p>
             </div>
           ))}

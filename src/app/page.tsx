@@ -1,4 +1,5 @@
 import { getCurrentUser } from "@/lib/auth";
+import { Car, ClipboardCheck, Truck, Users, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
@@ -36,13 +37,18 @@ export default async function HomePage() {
       </div>
 
       <div className="grid gap-4 border-t border-border pt-8 sm:grid-cols-2">
-        {[
-          ["Motoristas (CNH/CIN)", "Cadastro automático com nome, CPF, nascimento e validade — com checagem de idade."],
-          ["Veículos (CRLV-e)", "Confere placa, Renavam, chassi, marca/modelo e proprietário contra o formulário."],
-          ["Frotas e transporte", "Motorista + veículo no mesmo fluxo, com acompanhamento de vencimentos."],
-          ["Portaria e check-in", "Leitura rápida de CNH/CIN com registro de acesso e regra de liberação."],
-        ].map(([title, description]) => (
+        {(
+          [
+            [Users, "Motoristas (CNH/CIN)", "Cadastro automático com nome, CPF, nascimento e validade — com checagem de idade."],
+            [Car, "Veículos (CRLV-e)", "Confere placa, Renavam, chassi, marca/modelo e proprietário contra o formulário."],
+            [Truck, "Frotas e transporte", "Motorista + veículo no mesmo fluxo, com acompanhamento de vencimentos."],
+            [ClipboardCheck, "Portaria e check-in", "Leitura rápida de CNH/CIN com registro de acesso e regra de liberação."],
+          ] as Array<[LucideIcon, string, string]>
+        ).map(([Icon, title, description]) => (
           <div key={title} className="rounded-2xl border border-border bg-card p-5">
+            <span className="mb-3 inline-flex rounded-xl bg-accent/10 p-2.5 text-accent">
+              <Icon className="h-5 w-5" aria-hidden />
+            </span>
             <h2 className="font-bold">{title}</h2>
             <p className="mt-1 text-sm text-muted-foreground">{description}</p>
           </div>
