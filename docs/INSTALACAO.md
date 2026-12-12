@@ -58,6 +58,7 @@ Checklist funcional (use um documento **seu** ou QR de teste autorizado):
 - [ ] Veículo com placa divergente é recusado; com placa correta, cadastra
 - [ ] Check-in registra sugestão 🟢/🔴
 - [ ] Consultas mostra todas as leituras (inclusive recusadas), com foto no detalhe
+- [ ] Webhook de teste recebe `document.decoded` com assinatura válida e aparece como ENTREGUE no log de entregas
 - [ ] PII fora do disco em claro: `grep -a "SEU-NOME-DE-TESTE" db.sqlite` sem resultado; arquivos `0600`
 - [ ] Backup do volume ensaiado com restore em ambiente limpo (mesma `DATA_ENCRYPTION_KEY`)
 - [ ] Rollback identificado (imagem/commit anterior) antes de implantar

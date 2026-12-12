@@ -99,6 +99,34 @@ interface StoredConsulta {
   createdAt: string;
 }
 
+interface StoredWebhook {
+  id: string;
+  userId: string;
+  name: string;
+  url: string;
+  secret: string;
+  events: string[];
+  includePhoto: boolean;
+  active: boolean;
+  lastStatus?: number;
+  lastDeliveredAt?: string;
+  createdAt: string;
+}
+
+interface StoredWebhookDelivery {
+  id: string;
+  userId: string;
+  webhookId: string;
+  event: string;
+  ok: boolean;
+  statusCode?: number;
+  attempts: number;
+  error?: string;
+  /** JSON cru enviado (criptografado em repouso). */
+  snapshot: string;
+  createdAt: string;
+}
+
 interface DatabaseSchema {
   users: StoredUser[];
   otps: StoredOtp[];
@@ -108,6 +136,8 @@ interface DatabaseSchema {
   veiculos: StoredVeiculo[];
   checkins: StoredCheckin[];
   consultas: StoredConsulta[];
+  webhooks: StoredWebhook[];
+  webhookDeliveries: StoredWebhookDelivery[];
 }
 
 const EMPTY: DatabaseSchema = {
@@ -119,6 +149,8 @@ const EMPTY: DatabaseSchema = {
   veiculos: [],
   checkins: [],
   consultas: [],
+  webhooks: [],
+  webhookDeliveries: [],
 };
 
 function dataDir(): string {
@@ -242,6 +274,13 @@ function serializeState(data: DatabaseSchema): string {
       if (c.campos[key]) c.campos[key] = encryptString(c.campos[key]);
     }
   }
+  for (const w of state.webhooks) {
+    const r = w as unknown as Record<string, unknown>;
+    enc(r, "url"); enc(r, "secret");
+  }
+  for (const d of state.webhookDeliveries) {
+    enc(d as unknown as Record<string, unknown>, "snapshot");
+  }
   return JSON.stringify(state);
 }
 
@@ -249,7 +288,7 @@ function serializeState(data: DatabaseSchema): string {
 function deserializeState(serialized: string): DatabaseSchema {
   const parsed = JSON.parse(serialized) as Partial<DatabaseSchema>;
   const merged: DatabaseSchema = { ...structuredClone(EMPTY), ...parsed };
-  for (const key of ["users", "otps", "sessions", "motoristas", "veiculos", "checkins", "consultas"] as const) {
+  for (const key of ["users", "otps", "sessions", "motoristas", "veiculos", "checkins", "consultas", "webhooks", "webhookDeliveries"] as const) {
     if (!Array.isArray(merged[key])) throw new Error(`Banco inválido: coleção ${key} ausente`);
   }
   if (!merged.rateLimits || typeof merged.rateLimits !== "object" || Array.isArray(merged.rateLimits)) {
@@ -270,6 +309,13 @@ function deserializeState(serialized: string): DatabaseSchema {
   }
   for (const c of merged.consultas) {
     for (const key of Object.keys(c.campos)) c.campos[key] = decryptString(c.campos[key]);
+  }
+  for (const w of merged.webhooks) {
+    const r = w as unknown as Record<string, unknown>;
+    dec(r, "url"); dec(r, "secret");
+  }
+  for (const d of merged.webhookDeliveries) {
+    dec(d as unknown as Record<string, unknown>, "snapshot");
   }
   return merged;
 }
@@ -571,6 +617,73 @@ export const db = {
     pruneUnreferencedPhotos(referencedPhotos(data));
     return record;
   },
+
+  // ── Webhooks de saída ──────────────────────────────
+  listWebhooks(userId: string): StoredWebhook[] {
+    return loadDB()
+      .webhooks.filter((w) => w.userId === userId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  },
+
+  createWebhook(webhook: Omit<StoredWebhook, "id" | "createdAt" | "lastStatus" | "lastDeliveredAt">): StoredWebhook {
+    const data = loadDB();
+    const record: StoredWebhook = {
+      ...webhook,
+      id: randomId("whk"),
+      createdAt: new Date().toISOString(),
+    };
+    data.webhooks.push(record);
+    saveDB(data);
+    return record;
+  },
+
+  setWebhookActive(userId: string, id: string, active: boolean): boolean {
+    const data = loadDB();
+    const target = data.webhooks.find((w) => w.id === id && w.userId === userId);
+    if (!target) return false;
+    target.active = active;
+    saveDB(data);
+    return true;
+  },
+
+  deleteWebhook(userId: string, id: string): boolean {
+    const data = loadDB();
+    const before = data.webhooks.length;
+    data.webhooks = data.webhooks.filter((w) => !(w.id === id && w.userId === userId));
+    saveDB(data);
+    return data.webhooks.length < before;
+  },
+
+  touchWebhook(id: string, userId: string, ok: boolean, statusCode?: number): void {
+    const data = loadDB();
+    const target = data.webhooks.find((w) => w.id === id && w.userId === userId);
+    if (!target) return;
+    target.lastDeliveredAt = new Date().toISOString();
+    target.lastStatus = ok ? statusCode ?? 200 : statusCode ?? 0;
+    saveDB(data);
+  },
+
+  saveWebhookDelivery(delivery: Omit<StoredWebhookDelivery, "id" | "createdAt">): StoredWebhookDelivery {
+    const data = loadDB();
+    const record: StoredWebhookDelivery = {
+      ...delivery,
+      id: randomId("whd"),
+      createdAt: new Date().toISOString(),
+    };
+    data.webhookDeliveries.push(record);
+    if (data.webhookDeliveries.length > 1000) {
+      data.webhookDeliveries = data.webhookDeliveries.slice(-1000);
+    }
+    saveDB(data);
+    return record;
+  },
+
+  listWebhookDeliveries(userId: string, limit = 30): StoredWebhookDelivery[] {
+    return loadDB()
+      .webhookDeliveries.filter((d) => d.userId === userId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, Math.min(limit, 100));
+  },
 };
 
 export type {
@@ -579,4 +692,6 @@ export type {
   StoredCheckin,
   StoredUser,
   StoredConsulta,
+  StoredWebhook,
+  StoredWebhookDelivery,
 };

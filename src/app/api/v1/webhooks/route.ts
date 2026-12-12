@@ -1,0 +1,83 @@
+import { db } from "@/lib/db";
+import { apiResponse, errorResponse, readJson } from "@/lib/request-security";
+import { createWebhookSchema, patchWebhookSchema } from "@/lib/schemas";
+import { requireUser } from "@/lib/require-user";
+
+function publicWebhook(w: ReturnType<typeof db.listWebhooks>[number]) {
+  return {
+    id: w.id,
+    name: w.name,
+    url: w.url,
+    events: w.events,
+    includePhoto: w.includePhoto,
+    active: w.active,
+    lastStatus: w.lastStatus ?? null,
+    lastDeliveredAt: w.lastDeliveredAt ?? null,
+    secretLastFour: w.secret.slice(-4),
+    createdAt: w.createdAt,
+  };
+}
+
+export async function GET(request: Request) {
+  try {
+    const user = await requireUser(request);
+    return apiResponse({
+      success: true,
+      webhooks: db.listWebhooks(user.id).map(publicWebhook),
+      deliveries: db.listWebhookDeliveries(user.id, 30).map((d) => ({
+        id: d.id,
+        webhookId: d.webhookId,
+        event: d.event,
+        ok: d.ok,
+        statusCode: d.statusCode ?? null,
+        attempts: d.attempts,
+        error: d.error ?? null,
+        createdAt: d.createdAt,
+      })),
+    });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const user = await requireUser(request);
+    const body = await readJson(request, createWebhookSchema);
+    const record = db.createWebhook({
+      userId: user.id,
+      name: body.name,
+      url: body.url,
+      secret: body.secret,
+      events: body.events,
+      includePhoto: body.include_photo,
+      active: true,
+    });
+    return apiResponse({ success: true, webhook: publicWebhook(record) }, { status: 201 });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
+
+export async function PATCH(request: Request) {
+  try {
+    const user = await requireUser(request);
+    const { id, active } = await readJson(request, patchWebhookSchema);
+    const updated = db.setWebhookActive(user.id, id, active);
+    return apiResponse({ success: updated, message: updated ? "Atualizado" : "Endpoint não encontrado" }, { status: updated ? 200 : 404 });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const user = await requireUser(request);
+    const id = new URL(request.url).searchParams.get("id");
+    if (!id) return apiResponse({ success: false, error: "Informe o id" }, { status: 400 });
+    const removed = db.deleteWebhook(user.id, id);
+    return apiResponse({ success: removed, message: removed ? "Removido" : "Endpoint não encontrado" });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}

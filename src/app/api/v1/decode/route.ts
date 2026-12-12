@@ -6,6 +6,7 @@ import { decodeSchema } from "@/lib/schemas";
 import { requireUser } from "@/lib/require-user";
 import { sha256 } from "@/lib/security";
 import { savePhoto } from "@/lib/photos";
+import { dispatchWebhooksForUser } from "@/lib/webhook";
 
 /**
  * Endpoint de demonstração do contrato da API Consulta.dev.br:
@@ -43,6 +44,15 @@ export async function POST(request: Request) {
       payloadHash,
       photoFile,
     });
+    if (result.success) {
+      void dispatchWebhooksForUser(user.id, "document.decoded", {
+        fluxo: "decode",
+        template_name: result.metadata?.template_name,
+        campos: toStringFields(result.data || {}),
+        has_photo: Boolean(photoFile),
+        photo_base64: result.photo_base64 || undefined,
+      }).catch(() => undefined);
+    }
 
     return apiResponse(
       { ...result, payload_hash: payloadHash, photo_file: photoFile || null },

@@ -83,6 +83,35 @@ src/
     └── mail.ts                  # envio de OTP (SMTP)
 ```
 
+## Webhooks de saída (seu CRM/ERP recebe a consulta)
+
+Configure um endpoint em **Dashboard → Webhooks**. A cada consulta
+(`document.decoded`) ou recusa de validação (`document.rejected`), o viofrota
+faz `POST` no seu endpoint com assinatura HMAC-SHA256, retry (3 tentativas)
+e log de entrega no painel.
+
+Headers: `X-Webhook-Signature: v1=<hmac>`, `X-Webhook-Timestamp` (unix),
+`X-Webhook-Id` (deduplicar por ele), `X-Webhook-Event`. A assinatura cobre
+`"<timestamp>.<corpo bruto>"`.
+
+```javascript
+import crypto from "crypto";
+
+app.post("/webhooks/viofrota", (req, res) => {
+  const ts = req.headers["x-webhook-timestamp"];
+  const sig = req.headers["x-webhook-signature"];
+  if (!ts || Math.abs(Date.now() / 1000 - Number(ts)) > 300) return res.status(401).end();
+  const expected = "v1=" + crypto.createHmac("sha256", process.env.WEBHOOK_SECRET)
+    .update(`${ts}.${req.rawBody}`).digest("hex"); // req.rawBody = corpo bruto (verify do express.json)
+  if (sig?.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {
+    return res.status(401).end();
+  }
+  res.status(200).end("OK"); // processe e deduplique por x-webhook-id
+});
+```
+
+A foto (`photo_base64`) só viaja se você ativar "incluir foto" no endpoint.
+
 ## Contrato da API usada
 
 ```bash

@@ -9,6 +9,7 @@ const NAV = [
   { href: "/dashboard/veiculos", label: "Veículos" },
   { href: "/dashboard/checkin", label: "Check-in" },
   { href: "/dashboard/consultas", label: "Consultas" },
+  { href: "/dashboard/webhooks", label: "Webhooks" },
   { href: "/dashboard/demo", label: "Demo" },
 ];
 

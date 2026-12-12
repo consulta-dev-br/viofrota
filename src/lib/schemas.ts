@@ -22,6 +22,28 @@ export const veiculoSchema = z.object({
   placa_informada: z.string().trim().max(10).optional(),
 });
 
+export const webhookEventSchema = z.enum(["document.decoded", "document.rejected"]);
+
+export const createWebhookSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  url: z
+    .string()
+    .url("URL inválida")
+    .max(2048)
+    .refine((value) => {
+      const url = new URL(value);
+      return url.protocol === "https:" || ["localhost", "127.0.0.1"].includes(url.hostname);
+    }, "Use HTTPS (HTTP só em localhost)"),
+  secret: z.string().min(16).max(256),
+  events: z.array(webhookEventSchema).min(1).max(2),
+  include_photo: z.boolean().optional().default(false),
+});
+
+export const patchWebhookSchema = z.object({
+  id: z.string().min(1).max(128),
+  active: z.boolean(),
+});
+
 export const checkinSchema = z.object({
   payload_base64: z.string().min(16).max(256_000),
   /** Regra de liberação vinda do sistema do cliente (decisão final é dele). */

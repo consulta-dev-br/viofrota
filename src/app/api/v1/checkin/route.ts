@@ -7,6 +7,7 @@ import { checkinSchema } from "@/lib/schemas";
 import { requireUser } from "@/lib/require-user";
 import { sha256 } from "@/lib/security";
 import { savePhoto } from "@/lib/photos";
+import { dispatchWebhooksForUser } from "@/lib/webhook";
 
 export async function GET(request: Request) {
   try {
@@ -79,6 +80,14 @@ export async function POST(request: Request) {
       photoFile,
       problemas: documentosOk ? undefined : validation.problemas,
     });
+    void dispatchWebhooksForUser(user.id, "document.decoded", {
+      fluxo: "checkin",
+      template_name: result.metadata?.template_name,
+      campos: toStringFields(result.data || {}),
+      checkin: record,
+      has_photo: Boolean(photoFile),
+      photo_base64: result.photo_base64 || undefined,
+    }).catch(() => undefined);
 
     return apiResponse({
       success: true,

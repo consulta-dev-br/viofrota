@@ -6,6 +6,7 @@ import { apiResponse, errorResponse, readJson } from "@/lib/request-security";
 import { veiculoSchema } from "@/lib/schemas";
 import { requireUser } from "@/lib/require-user";
 import { sha256 } from "@/lib/security";
+import { dispatchWebhooksForUser } from "@/lib/webhook";
 
 export async function GET(request: Request) {
   try {
@@ -51,6 +52,12 @@ export async function POST(request: Request) {
         payloadHash,
         problemas: validation.problemas,
       });
+      void dispatchWebhooksForUser(user.id, "document.rejected", {
+        fluxo: "veiculo",
+        template_name: result.metadata?.template_name,
+        campos: toStringFields(result.data || {}),
+        problemas: validation.problemas,
+      }).catch(() => undefined);
       return apiResponse(
         {
           success: false,
@@ -85,6 +92,14 @@ export async function POST(request: Request) {
       campos: toStringFields(result.data || {}),
       payloadHash,
     });
+
+    void dispatchWebhooksForUser(user.id, "document.decoded", {
+      fluxo: "veiculo",
+      template_name: result.metadata?.template_name,
+      campos: toStringFields(result.data || {}),
+      veiculo: record,
+      has_photo: false,
+    }).catch(() => undefined);
 
     return apiResponse({ success: true, veiculo: record, validation });
   } catch (error) {

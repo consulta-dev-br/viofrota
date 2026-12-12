@@ -22,6 +22,11 @@ const CARDS = [
     description: "Histórico completo de todas as leituras — campos, foto do documento, sucesso ou falha.",
   },
   {
+    href: "/dashboard/webhooks",
+    title: "Webhooks",
+    description: "Receba cada consulta no seu CRM/ERP com assinatura HMAC, retry e log de entrega.",
+  },
+  {
     href: "/dashboard/demo",
     title: "Demo da API",
     description: "Chame /api/v1/decode e veja o JSON bruto que a API do consulta.dev.br retorna.",
