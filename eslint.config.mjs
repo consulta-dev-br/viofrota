@@ -12,5 +12,5 @@ export default defineConfig([
       "import/no-anonymous-default-export": "off",
     },
   },
-  globalIgnores([".next/**", "node_modules/**", "next-env.d.ts"]),
+  globalIgnores([".next/**", "node_modules/**", "next-env.d.ts", "allure-results/**", "allure-report/**"]),
 ]);

@@ -131,6 +131,19 @@ A resposta traz `data` (campos do documento), `metadata.template_name` (document
 - Body limit, validação Zod em toda rota, rate limit por escopo.
 - Antes de publicar: `npm run security:check` (lint + typecheck + test + build).
 
+## Testes e relatório Allure 3
+
+```bash
+npm test            # Vitest (reporter padrão)
+npm run test:allure # gera allure-report/ (Allure 3) a partir dos mesmos testes
+```
+
+O relatório agrupa os testes por arquivo/describe (regras, segurança/
+persistência, webhooks) e fica fora do Git (`allure-results/` e
+`allure-report/` no `.gitignore`). No CI, cada push/PR publica o relatório
+como artifact `allure-report`. Nunca anexe PII, fotos ou segredos como
+attachment de teste.
+
 ## ⚠️ Responsabilidade operacional (leia antes de implantar)
 
 Quem usa, revisa ou implanta este software assume a responsabilidade

@@ -31,3 +31,7 @@ next-env.d.ts
 
 # vitest
 coverage/
+
+# allure (relatório de testes — regenerar com npm run test:allure)
+allure-results/
+allure-report/
