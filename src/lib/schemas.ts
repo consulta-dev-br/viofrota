@@ -113,6 +113,7 @@ export const fuelEntrySchema = z.object({
   odometerKm: z.number().int().min(0).max(9_999_999),
   occurredAt: z.string().datetime().optional(),
   externalId: z.string().trim().max(120).optional(),
+  hasReceipt: z.boolean().optional(),
 });
 
 export const expenseSchema = z.object({
@@ -125,6 +126,7 @@ export const expenseSchema = z.object({
   competence: z.string().regex(/^\d{4}-\d{2}$/, "Competência YYYY-MM"),
   splitParts: z.number().int().min(1).max(24).optional(),
   externalId: z.string().trim().max(120).optional(),
+  hasReceipt: z.boolean().optional(),
 });
 
 export const fleetDocumentSchema = z.object({
@@ -151,6 +153,7 @@ export const workOrderSchema = z.object({
   title: z.string().trim().min(1).max(120),
   budgetCents: z.number().int().min(0).nullable().optional(),
   odometerKm: z.number().int().min(0).nullable().optional(),
+  dueAt: z.string().datetime().optional(),
 });
 
 export const occurrenceSchema = z.object({

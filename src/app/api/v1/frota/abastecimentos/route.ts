@@ -45,6 +45,7 @@ export async function POST(request: Request) {
       odometerKm: body.odometerKm,
       occurredAt: body.occurredAt ?? new Date().toISOString(),
       externalId: body.externalId,
+      hasReceipt: body.hasReceipt ?? false,
       source: "manual",
     });
 

@@ -64,6 +64,7 @@ export async function POST(request: Request) {
       status: "draft",
       budgetCents: wo.budgetCents ?? null,
       odometerKm: wo.odometerKm ?? null,
+      dueAt: wo.dueAt,
       openedAt: new Date().toISOString(),
       closedAt: null,
     });

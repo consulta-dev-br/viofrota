@@ -1,14 +1,17 @@
 import crypto from "node:crypto";
 import { db, type StoredAutomation, type StoredVeiculo } from "./db";
 import { fuelCycle, type FuelEntryLike } from "./fleet-math";
+import { maintenanceDue } from "./fleet-math";
 import { parseDate } from "./rules";
 import { sha256 } from "./security";
 import type { ActorContext } from "./require-user";
 
 /**
- * Motor de automações (D1/D3 do pacote SaaS_Gestao_Frotas): templates tipados,
- * preview dry-run, aprovação por token de uso único e execução com dedup de
- * ocorrências. Regras determinísticas — IA nunca participa do cálculo.
+ * Motor de automações (catálogo SaaS_Gestao_Frotas): executores tipados por
+ * template, preview dry-run, aprovação por token de uso único e dedup.
+ * Entidades: vehicle (por veículo), driver (por motorista), org (uma vez).
+ * Os demais templates do catálogo (120) ficam importados em docs/frotas —
+ * cada um exige executor tipado + fixture antes de ativar (ver STATUS.md).
  */
 
 export interface AutomationTemplate {
@@ -17,38 +20,44 @@ export interface AutomationTemplate {
   category: string;
   description: string;
   severity: string;
+  entity: "vehicle" | "driver" | "org";
   defaultConditions: Array<{ metric: string; operator: string; value: number }>;
 }
 
+const C = (metric: string, operator: string, value: number) => ({ metric, operator, value });
+
 export const AUTOMATION_TEMPLATES: AutomationTemplate[] = [
-  {
-    templateId: "A001",
-    name: "Consumo acima da referência",
-    category: "Combustível",
-    description: "L/100 km atual > baseline +20%, exigindo ≥3 ciclos e ≥300 km no ciclo atual.",
-    severity: "medium",
-    defaultConditions: [
-      { metric: "fuel_l_per_100km_deviation_pct", operator: "gt", value: 20 },
-      { metric: "valid_fuel_cycles", operator: "gte", value: 3 },
-      { metric: "distance_km", operator: "gte", value: 300 },
-    ],
-  },
-  {
-    templateId: "A002",
-    name: "Abastecimento superior ao tanque",
-    category: "Combustível",
-    description: "Último lançamento com litros acima da capacidade cadastrada do tanque.",
-    severity: "medium",
-    defaultConditions: [{ metric: "liters_latest", operator: "gt", value: -1 }],
-  },
-  {
-    templateId: "A003",
-    name: "Documento próximo do vencimento",
-    category: "Documentação",
-    description: "Documento da frota vencendo dentro de 30 dias.",
-    severity: "high",
-    defaultConditions: [{ metric: "days_until_document_expiry", operator: "lte", value: 30 }],
-  },
+  { templateId: "A001", name: "Consumo acima da referência", category: "Combustível", description: "L/100 km atual > baseline +20%, ≥3 ciclos e ≥300 km.", severity: "medium", entity: "vehicle", defaultConditions: [C("fuel_l_per_100km_deviation_pct", "gt", 20), C("valid_fuel_cycles", "gte", 3), C("distance_km", "gte", 300)] },
+  { templateId: "A002", name: "Abastecimento superior ao tanque", category: "Combustível", description: "Último lançamento acima da capacidade do tanque.", severity: "medium", entity: "vehicle", defaultConditions: [C("liters_latest", "gt", -1)] },
+  { templateId: "A004", name: "Abastecimento duplicado", category: "Combustível", description: "Mesma chave veículo/data/valor/litros (ou externalId repetido).", severity: "medium", entity: "vehicle", defaultConditions: [C("duplicate_fuel_count", "gte", 1)] },
+  { templateId: "A005", name: "Abastecimento sem comprovante", category: "Combustível", description: "Lançamento sem comprovante há mais de 24h.", severity: "low", entity: "vehicle", defaultConditions: [C("fuel_without_receipt_24h", "gte", 1)] },
+  { templateId: "A006", name: "Hodômetro inconsistente", category: "Combustível", description: "Leitura menor que a anterior sem troca registrada.", severity: "high", entity: "vehicle", defaultConditions: [C("odometer_regressions", "gte", 1)] },
+  { templateId: "A007", name: "Intervalo incompatível entre abastecimentos", category: "Combustível", description: "Segundo abastecimento em menos de 30 min.", severity: "low", entity: "vehicle", defaultConditions: [C("min_fuel_interval_minutes", "lt", 30)] },
+  { templateId: "A011", name: "Limite mensal de combustível", category: "Combustível", description: "Gasto mensal acima do limite configurado na condição (centavos).", severity: "medium", entity: "vehicle", defaultConditions: [C("monthly_fuel_cents", "gt", 100000)] },
+  { templateId: "A012", name: "Eficiência abaixo da meta", category: "Combustível", description: "km/L abaixo da meta comparável (ciclos válidos).", severity: "medium", entity: "vehicle", defaultConditions: [C("km_per_liter_latest", "lt", 8)] },
+  { templateId: "A016", name: "Troca de óleo próxima (km)", category: "Manutenção", description: "Km restantes para o plano ≤500 e >0.", severity: "medium", entity: "vehicle", defaultConditions: [C("km_remaining_to_service", "lte", 500), C("km_remaining_to_service", "gte", 0)] },
+  { templateId: "A017", name: "Troca de óleo próxima (tempo)", category: "Manutenção", description: "Dias restantes para o plano ≤15 e ≥0.", severity: "medium", entity: "vehicle", defaultConditions: [C("days_remaining_to_service", "lte", 15), C("days_remaining_to_service", "gte", 0)] },
+  { templateId: "A018", name: "Revisão próxima", category: "Manutenção", description: "Km restantes ≤500 OU dias restantes ≤15 conforme o plano.", severity: "medium", entity: "vehicle", defaultConditions: [C("km_remaining_to_service", "lte", 500)] },
+  { templateId: "A019", name: "Preventiva vencida", category: "Manutenção", description: "Limite de km ou de data do plano atingido sem conclusão.", severity: "high", entity: "vehicle", defaultConditions: [C("maintenance_overdue_count", "gte", 1)] },
+  { templateId: "A023", name: "OS atrasada", category: "Manutenção", description: "Ordem de serviço aberta com prazo vencido.", severity: "high", entity: "vehicle", defaultConditions: [C("open_work_order_overdue_count", "gte", 1)] },
+  { templateId: "A041", name: "CNH vence em 60 dias", category: "Documentação", description: "0 ≤ dias até o vencimento da CNH ≤60.", severity: "high", entity: "driver", defaultConditions: [C("days_until_cnh_expiry", "lte", 60), C("days_until_cnh_expiry", "gte", 0)] },
+  { templateId: "A043", name: "CNH vencida", category: "Documentação", description: "Validade da CNH expirada.", severity: "critical", entity: "driver", defaultConditions: [C("days_until_cnh_expiry", "lt", 0)] },
+  { templateId: "A045", name: "Licenciamento próximo", category: "Documentação", description: "CRLV vencendo em até 30 dias.", severity: "high", entity: "vehicle", defaultConditions: [C("days_until_crlv_expiry", "lte", 30), C("days_until_crlv_expiry", "gte", 0)] },
+  { templateId: "A047", name: "Seguro próximo do vencimento", category: "Documentação", description: "Seguro vencendo em até 30 dias.", severity: "high", entity: "vehicle", defaultConditions: [C("days_until_insurance_expiry", "lte", 30), C("days_until_insurance_expiry", "gte", 0)] },
+  { templateId: "A050", name: "Documento obrigatório ausente", category: "Documentação", description: "Veículo sem CRLV e/ou Seguro cadastrados.", severity: "high", entity: "vehicle", defaultConditions: [C("required_documents_missing", "gte", 1)] },
+  { templateId: "A054", name: "Veículo sem condutor", category: "Motoristas", description: "Operação aberta sem atribuição válida de motorista.", severity: "medium", entity: "vehicle", defaultConditions: [C("unassigned_vehicle", "eq", 1)] },
+  { templateId: "A063", name: "Veículo ocioso", category: "Utilização", description: "Sem utilização registrada há ≥7 dias (último abastecimento).", severity: "low", entity: "vehicle", defaultConditions: [C("days_since_last_use", "gte", 7)] },
+  { templateId: "A081", name: "Custo/km acima da meta", category: "Financeiro", description: "Custo/km (despesas do veículo) acima da meta na condição, com ≥300 km.", severity: "medium", entity: "vehicle", defaultConditions: [C("cost_per_km_cents", "gt", 200), C("distance_km_total", "gte", 300)] },
+  { templateId: "A082", name: "Orçamento mensal excedido", category: "Financeiro", description: "Despesas do mês acima do orçamento configurado na condição (centavos).", severity: "high", entity: "vehicle", defaultConditions: [C("monthly_expense_cents", "gt", 500000)] },
+  { templateId: "A083", name: "Despesa duplicada", category: "Financeiro", description: "Mesma chave de dedup (fornecedor+valor+descrição) repetida.", severity: "medium", entity: "vehicle", defaultConditions: [C("duplicate_expense_count", "gte", 1)] },
+  { templateId: "A084", name: "Despesa sem comprovante", category: "Financeiro", description: "Despesa sem comprovante há mais de 24h.", severity: "low", entity: "vehicle", defaultConditions: [C("expense_without_receipt_24h", "gte", 1)] },
+  { templateId: "A085", name: "Despesa sem centro de custo", category: "Financeiro", description: "Centro de custo obrigatório ausente.", severity: "low", entity: "vehicle", defaultConditions: [C("expense_without_cost_center", "gte", 1)] },
+  { templateId: "A086", name: "Despesa acima da alçada", category: "Financeiro", description: "Maior despesa acima do limite configurado na condição (centavos).", severity: "high", entity: "vehicle", defaultConditions: [C("max_expense_cents", "gt", 100000)] },
+  { templateId: "A093", name: "Aumento do custo operacional", category: "Financeiro", description: "Custo operacional do mês > baseline (mês anterior) +15%.", severity: "medium", entity: "org", defaultConditions: [C("operational_cost_variation_pct", "gt", 15)] },
+  { templateId: "A112", name: "Hodômetro desatualizado", category: "Qualidade", description: "Última leitura válida há mais de 7 dias em ativo em uso.", severity: "low", entity: "vehicle", defaultConditions: [C("days_since_last_reading", "gt", 7)] },
+  { templateId: "A117", name: "Resumo diário", category: "Inteligência gerencial", description: "Slot diário com dados consolidados disponíveis.", severity: "low", entity: "org", defaultConditions: [C("vehicles_count", "gte", 1)] },
+  { templateId: "A118", name: "Análise semanal", category: "Inteligência gerencial", description: "Slot semanal com janela completa (tem veículos cadastrados).", severity: "low", entity: "org", defaultConditions: [C("vehicles_count", "gte", 1)] },
+  { templateId: "A119", name: "Fechamento mensal", category: "Inteligência gerencial", description: "Primeiro dia do mês com período anterior disponível.", severity: "medium", entity: "org", defaultConditions: [C("vehicles_count", "gte", 1)] },
 ];
 
 export class AutomationError extends Error {
@@ -80,77 +89,182 @@ function compare(actual: number, operator: string, expected: number): boolean {
   }
 }
 
-/** Métricas por veículo para o template; null = dado insuficiente para aquela métrica. */
+function daysBetween(from: Date, to: Date): number {
+  return Math.floor((to.getTime() - from.getTime()) / 86_400_000);
+}
+
 async function vehicleMetrics(
   orgId: string,
   vehicle: StoredVeiculo,
-  templateId: string,
 ): Promise<Record<string, number | null>> {
   const metrics: Record<string, number | null> = {};
-  const entries = (await db.listFuelEntries(orgId, vehicle.id))
-    .slice()
-    .sort((a, b) => a.odometerKm - b.odometerKm)
-    .map<FuelEntryLike & { liters: number }>((f) => ({
-      odometerKm: f.odometerKm,
-      liters: f.liters,
-      fullTank: f.fullTank,
-    }));
+  const fuelAll = await db.listFuelEntries(orgId, vehicle.id);
+  const entries = fuelAll.slice().sort((a, b) => a.odometerKm - b.odometerKm);
+  const byDate = fuelAll.slice().sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+  const now = Date.now();
 
-  if (templateId === "A001") {
-    // Segmenta ciclos cheio→cheio; atual = último ciclo, baseline = anteriores ponderados.
-    const cycles: Array<{ distanceKm: number; liters: number; l100: number }> = [];
-    let start = -1;
-    for (let i = 0; i < entries.length; i++) {
-      if (!entries[i].fullTank) continue;
-      if (start >= 0) {
-        const cycle = fuelCycle(entries.slice(start, i + 1));
-        if (cycle) cycles.push({ distanceKm: cycle.distanceKm, liters: cycle.liters, l100: cycle.litersPer100Km });
+  // Ciclos cheio→cheio (A001/A012)
+  const asEntries = entries.map<FuelEntryLike>((f) => ({ odometerKm: f.odometerKm, liters: f.liters, fullTank: f.fullTank }));
+  const cycles: Array<{ distanceKm: number; liters: number; l100: number }> = [];
+  let start = -1;
+  for (let i = 0; i < asEntries.length; i++) {
+    if (!asEntries[i].fullTank) continue;
+    if (start >= 0) {
+      const cycle = fuelCycle(asEntries.slice(start, i + 1));
+      if (cycle) cycles.push({ distanceKm: cycle.distanceKm, liters: cycle.liters, l100: cycle.litersPer100Km });
+    }
+    start = i;
+  }
+  const currentCycle = cycles[cycles.length - 1];
+  const baselineCycles = cycles.slice(0, -1);
+  const baselineLiters = baselineCycles.reduce((s, c) => s + c.liters, 0);
+  const baselineDistanceKm = baselineCycles.reduce((s, c) => s + c.distanceKm, 0);
+  metrics.valid_fuel_cycles = cycles.length;
+  metrics.distance_km = currentCycle?.distanceKm ?? null;
+  metrics.km_per_liter_latest = currentCycle ? currentCycle.distanceKm / currentCycle.liters : null;
+  metrics.fuel_l_per_100km_deviation_pct =
+    currentCycle && baselineDistanceKm > 0
+      ? (currentCycle.l100 / ((100 * baselineLiters) / baselineDistanceKm) - 1) * 100
+      : null;
+
+  // A002
+  metrics.liters_latest = entries.length ? entries[entries.length - 1].liters : null;
+
+  // A004 duplicado (veículo+data+valor+litros) entre lançamentos
+  const signatures = new Map<string, number>();
+  for (const f of fuelAll) {
+    const key = `${f.occurredAt.slice(0, 10)}|${f.totalCents}|${f.liters}`;
+    signatures.set(key, (signatures.get(key) ?? 0) + 1);
+  }
+  metrics.duplicate_fuel_count = [...signatures.values()].filter((n) => n > 1).length;
+
+  // A005 sem comprovante >24h
+  metrics.fuel_without_receipt_24h = fuelAll.filter(
+    (f) => !f.hasReceipt && now - new Date(f.occurredAt).getTime() > 86_400_000,
+  ).length;
+
+  // A006 regressão de hodômetro na ordem temporal
+  let regressions = 0;
+  for (let i = 1; i < byDate.length; i++) if (byDate[i].odometerKm < byDate[i - 1].odometerKm) regressions++;
+  metrics.odometer_regressions = regressions;
+
+  // A007 intervalo mínimo entre abastecimentos
+  let minInterval: number | null = null;
+  for (let i = 1; i < byDate.length; i++) {
+    const mins = (new Date(byDate[i].occurredAt).getTime() - new Date(byDate[i - 1].occurredAt).getTime()) / 60_000;
+    if (minInterval === null || mins < minInterval) minInterval = mins;
+  }
+  metrics.min_fuel_interval_minutes = minInterval;
+
+  // A011 gasto mensal de combustível (mês corrente)
+  const monthPrefix = new Date(now).toISOString().slice(0, 7);
+  metrics.monthly_fuel_cents = fuelAll
+    .filter((f) => f.occurredAt.startsWith(monthPrefix))
+    .reduce((s, f) => s + f.totalCents, 0);
+
+  // Dias desde último uso/leitura
+  const lastAt = byDate.length ? new Date(byDate[byDate.length - 1].occurredAt).getTime() : null;
+  metrics.days_since_last_use = lastAt === null ? null : Math.floor((now - lastAt) / 86_400_000);
+  metrics.days_since_last_reading = metrics.days_since_last_use;
+
+  // Manutenção (A016–A019): plano mais crítico do veículo
+  const plans = (await db.listMaintenancePlans(orgId)).filter((p) => p.vehicleId === vehicle.id);
+  let kmRemaining: number | null = null;
+  let daysRemaining: number | null = null;
+  let overdue = 0;
+  for (const plan of plans) {
+    if (plan.intervalKm != null) {
+      const remaining = (plan.lastServiceKm ?? 0) + plan.intervalKm - (vehicle.odometerKm ?? 0);
+      kmRemaining = kmRemaining === null ? remaining : Math.min(kmRemaining, remaining);
+    }
+    if (plan.intervalDays != null) {
+      const last = plan.lastServiceAt ? parseDate(plan.lastServiceAt) : null;
+      if (last) {
+        const deadline = new Date(last.getTime() + plan.intervalDays * 86_400_000);
+        const rem = daysBetween(new Date(now), deadline);
+        daysRemaining = daysRemaining === null ? rem : Math.min(daysRemaining, rem);
       }
-      start = i;
     }
-    if (!cycles.length) {
-      metrics.fuel_l_per_100km_deviation_pct = null;
-      metrics.valid_fuel_cycles = cycles.length;
-      metrics.distance_km = null;
-    } else {
-      const current = cycles[cycles.length - 1];
-      const baselineCycles = cycles.slice(0, -1);
-      const baselineLiters = baselineCycles.reduce((s, c) => s + c.liters, 0);
-      const baselineDistance = baselineCycles.reduce((s, c) => s + c.distanceKm, 0);
-      metrics.valid_fuel_cycles = cycles.length;
-      metrics.distance_km = current.distanceKm;
-      metrics.fuel_l_per_100km_deviation_pct =
-        baselineDistance > 0 && baselineLiters > 0
-          ? ((100 * current.liters) / current.distanceKm / ((100 * baselineLiters) / baselineDistance) - 1) * 100
-          : null;
+    const deadlineDate = plan.lastServiceAt && plan.intervalDays != null
+      ? new Date(parseDate(plan.lastServiceAt)!.getTime() + plan.intervalDays * 86_400_000)
+      : null;
+    if (maintenanceDue(vehicle.odometerKm ?? 0, plan.intervalKm != null ? (plan.lastServiceKm ?? 0) + plan.intervalKm : null, new Date(now), deadlineDate)) {
+      overdue += 1;
     }
   }
+  metrics.km_remaining_to_service = kmRemaining;
+  metrics.days_remaining_to_service = daysRemaining;
+  metrics.maintenance_overdue_count = plans.length ? overdue : null;
 
-  if (templateId === "A002") {
-    const latest = entries[entries.length - 1];
-    metrics.liters_latest = latest ? latest.liters : null;
-    metrics.tank_capacity_l = vehicle.tankCapacityL ?? null;
-  }
+  // A023 OS atrasadas (dueAt vencido e aberta)
+  const orders = (await db.listWorkOrders(orgId)).filter((w) => w.vehicleId === vehicle.id);
+  metrics.open_work_order_overdue_count = orders.filter(
+    (w) => w.dueAt && ["draft", "pending_approval", "approved", "in_progress"].includes(w.status) && new Date(w.dueAt).getTime() < now,
+  ).length;
 
-  if (templateId === "A003") {
-    const docs = (await db.listFleetDocuments(orgId)).filter(
-      (d) => d.holderType === "vehicle" && d.holderId === vehicle.id,
-    );
-    let minDays: number | null = null;
-    for (const d of docs) {
+  // Documentos do veículo (A045/A047/A050)
+  const docs = (await db.listFleetDocuments(orgId)).filter((d) => d.holderType === "vehicle" && d.holderId === vehicle.id);
+  const minDaysFor = (kindPrefixes: string[]) => {
+    let min: number | null = null;
+    for (const d of docs.filter((x) => kindPrefixes.includes(x.kind.toLowerCase()))) {
       const date = parseDate(d.validUntil);
       if (!date) continue;
-      const days = Math.floor((date.getTime() - Date.now()) / 86_400_000);
-      if (minDays === null || days < minDays) minDays = days;
+      const days = daysBetween(new Date(now), date);
+      min = min === null ? days : Math.min(min, days);
     }
-    metrics.days_until_document_expiry = minDays;
+    return min;
+  };
+  metrics.days_until_crlv_expiry = minDaysFor(["crlv", "licenciamento"]);
+  metrics.days_until_insurance_expiry = minDaysFor(["seguro"]);
+  const requiredKinds = ["crlv", "seguro"];
+  metrics.required_documents_missing = requiredKinds.filter(
+    (k) => !docs.some((d) => d.kind.toLowerCase() === k),
+  ).length;
+
+  // A054 sem condutor atribuído
+  metrics.unassigned_vehicle = vehicle.motoristaId ? 0 : 1;
+
+  // Financeiro por veículo (A081–A086)
+  const expenses = (await db.listExpenses(orgId)).filter((e) => e.vehicleId === vehicle.id);
+  const totalDistance = entries.length >= 2 ? Math.max(...entries.map((e) => e.odometerKm)) - Math.min(...entries.map((e) => e.odometerKm)) : 0;
+  metrics.distance_km_total = totalDistance || null;
+  metrics.cost_per_km_cents =
+    totalDistance > 0 && expenses.length ? expenses.reduce((s, e) => s + e.amountCents, 0) / totalDistance : null;
+  metrics.monthly_expense_cents = expenses
+    .filter((e) => e.competence === monthPrefix)
+    .reduce((s, e) => s + e.amountCents, 0);
+  const expSigs = new Map<string, number>();
+  for (const e of expenses) {
+    const key = `${e.supplier ?? ""}|${e.amountCents}|${e.description}`;
+    expSigs.set(key, (expSigs.get(key) ?? 0) + 1);
   }
+  metrics.duplicate_expense_count = [...expSigs.values()].filter((n) => n > 1).length;
+  metrics.expense_without_receipt_24h = expenses.filter(
+    (e) => !e.hasReceipt && now - new Date(e.createdAt).getTime() > 86_400_000,
+  ).length;
+  metrics.expense_without_cost_center = expenses.filter((e) => !e.costCenter).length;
+  metrics.max_expense_cents = expenses.length ? Math.max(...expenses.map((e) => e.amountCents)) : null;
 
   return metrics;
 }
 
-interface VehicleResult {
-  vehicleId: string;
+async function orgMetrics(orgId: string): Promise<Record<string, number | null>> {
+  const vehicles = await db.listVeiculos(orgId);
+  const expenses = await db.listExpenses(orgId);
+  const now = new Date();
+  const thisMonth = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+  const last = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  const lastMonth = `${last.getUTCFullYear()}-${String(last.getUTCMonth() + 1).padStart(2, "0")}`;
+  const cur = expenses.filter((e) => e.competence === thisMonth).reduce((s, e) => s + e.amountCents, 0);
+  const prev = expenses.filter((e) => e.competence === lastMonth).reduce((s, e) => s + e.amountCents, 0);
+  return {
+    vehicles_count: vehicles.length,
+    operational_cost_variation_pct: prev > 0 && cur > 0 ? ((cur / prev) - 1) * 100 : null,
+  };
+}
+
+export interface EngineResult {
+  entityId: string;
   result: "matched" | "not_matched" | "insufficient_data";
   metrics: Record<string, number | null>;
   occurrenceId?: string;
@@ -161,25 +275,23 @@ export async function runAutomation(
   ctx: ActorContext,
   automation: StoredAutomation,
   opts: { dryRun?: boolean } = {},
-): Promise<{ results: VehicleResult[]; dryRun: boolean }> {
+): Promise<{ results: EngineResult[]; dryRun: boolean }> {
   const dryRun = opts.dryRun === true;
   const conditions = conditionsOf(automation);
   const template = AUTOMATION_TEMPLATES.find((t) => t.templateId === automation.templateId);
-  let vehicles: StoredVeiculo[];
-  if (automation.scopeVehicleId) {
-    const scoped = await db.getVeiculo(ctx.orgId, automation.scopeVehicleId);
-    vehicles = scoped ? [scoped] : [];
-  } else {
-    vehicles = await db.listVeiculos(ctx.orgId);
-  }
+  const entityKind = template?.entity ?? "vehicle";
 
-  const results: VehicleResult[] = [];
-
-  for (const vehicle of vehicles) {
-    const metrics = await vehicleMetrics(ctx.orgId, vehicle, automation.templateId);
-
-    // A002: limiar é a capacidade do tanque do veículo, não um valor fixo.
-    let matched = true;
+  const evaluate = (
+    metrics: Record<string, number | null>,
+    vehicle?: StoredVeiculo,
+  ): "matched" | "not_matched" | "insufficient_data" => {
+    // A018 é OU (km OU tempo); demais templates são AND sobre as condições.
+    if (automation.templateId === "A018") {
+      const km = metrics.km_remaining_to_service;
+      const days = metrics.days_remaining_to_service;
+      if (km === null && days === null) return "insufficient_data";
+      return (km !== null && km <= 500) || (days !== null && days <= 15) ? "matched" : "not_matched";
+    }
     let insufficient = false;
     for (const cond of conditions) {
       const actual = metrics[cond.metric];
@@ -187,23 +299,48 @@ export async function runAutomation(
         insufficient = true;
         continue;
       }
-      const expected = automation.templateId === "A002" && cond.metric === "liters_latest"
-        ? (vehicle.tankCapacityL ?? -1)
-        : cond.value;
-      if (!compare(actual, cond.operator, expected)) matched = false;
+      const expected =
+        automation.templateId === "A002" && cond.metric === "liters_latest"
+          ? (vehicle?.tankCapacityL ?? -1)
+          : cond.value;
+      if (!compare(actual, cond.operator, expected)) return "not_matched";
     }
-    if (automation.templateId === "A002" && (vehicle.tankCapacityL === null || vehicle.tankCapacityL === undefined)) {
+    if (automation.templateId === "A002" && (vehicle?.tankCapacityL === null || vehicle?.tankCapacityL === undefined)) {
       insufficient = true;
     }
+    return insufficient ? "insufficient_data" : "matched";
+  };
 
-    const result: VehicleResult = {
-      vehicleId: vehicle.id,
-      result: insufficient ? "insufficient_data" : matched ? "matched" : "not_matched",
-      metrics,
+  const entities: Array<{ id: string; vehicle?: StoredVeiculo; metrics: Record<string, number | null> }> = [];
+  if (entityKind === "org") {
+    entities.push({ id: "org", metrics: await orgMetrics(ctx.orgId) });
+  } else if (entityKind === "driver") {
+    for (const driver of await db.listMotoristas(ctx.orgId)) {
+      const expiry = driver.validade ? parseDate(driver.validade) : null;
+      entities.push({
+        id: driver.id,
+        metrics: { days_until_cnh_expiry: expiry ? daysBetween(new Date(), expiry) : null },
+      });
+    }
+  } else {
+    const vehicles = automation.scopeVehicleId
+      ? await db.getVeiculo(ctx.orgId, automation.scopeVehicleId).then((v) => (v ? [v] : []))
+      : await db.listVeiculos(ctx.orgId);
+    for (const vehicle of vehicles) {
+      entities.push({ id: vehicle.id, vehicle, metrics: await vehicleMetrics(ctx.orgId, vehicle) });
+    }
+  }
+
+  const results: EngineResult[] = [];
+  for (const entity of entities) {
+    const result: EngineResult = {
+      entityId: entity.id,
+      result: evaluate(entity.metrics, entity.vehicle),
+      metrics: entity.metrics,
     };
 
     if (result.result === "matched" && !dryRun) {
-      const dedupKey = `${automation.id}:${vehicle.id}:${automation.templateId}`;
+      const dedupKey = `${automation.id}:${entity.id}:${automation.templateId}`;
       const existing = (await db.listOccurrences(ctx.orgId)).find(
         (o) => o.dedupKey === dedupKey && o.status !== "resolved" && o.status !== "discarded",
       );
@@ -211,18 +348,17 @@ export async function runAutomation(
         result.deduplicated = true;
         result.occurrenceId = existing.id;
       } else {
-        const dueAt = new Date(
-          Date.now() + (automation.escalationHours ?? 48) * 3_600_000,
-        ).toISOString();
+        const dueAt = new Date(Date.now() + (automation.escalationHours ?? 48) * 3_600_000).toISOString();
+        const label = entity.vehicle ? ` — ${entity.vehicle.placa}` : "";
         const occ = await db.saveOccurrence({
           orgId: ctx.orgId,
           userId: ctx.id,
-          title: `${automation.name} — ${vehicle.placa}`,
-          description: `Automação ${automation.templateId} detectou: ${JSON.stringify(metrics)}`,
+          title: `${automation.name}${label}`,
+          description: `Automação ${automation.templateId} detectou: ${JSON.stringify(entity.metrics)}`,
           category: template?.category ?? "Automação",
           severity: template?.severity ?? "medium",
           status: "open",
-          vehicleId: vehicle.id,
+          vehicleId: entity.vehicle?.id,
           dueAt,
           dedupKey,
         });
@@ -234,10 +370,10 @@ export async function runAutomation(
     await db.saveAutomationRun({
       orgId: ctx.orgId,
       automationId: automation.id,
-      vehicleId: vehicle.id,
+      vehicleId: entity.vehicle?.id,
       result: result.result,
       dryRun,
-      evidence: JSON.stringify({ metrics, occurrenceId: result.occurrenceId ?? null, deduplicated: !!result.deduplicated }),
+      evidence: JSON.stringify({ entityId: entity.id, metrics: entity.metrics, occurrenceId: result.occurrenceId ?? null, deduplicated: !!result.deduplicated }),
     });
   }
 

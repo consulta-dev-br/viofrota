@@ -338,3 +338,121 @@ describe("MCP de frota", () => {
     expect(summary.result.structuredContent.summary.vehicles).toBeGreaterThan(0);
   });
 });
+
+describe("automações MVP restantes (executores tipados)", () => {
+  async function activateAndRun(templateId: string, scopeVehicleId?: string) {
+    const created = await createAutomation(req("/api/v1/frota/automacoes", { templateId, scopeVehicleId }));
+    const auto = (await created.json()).automacao;
+    expect(created.status).toBe(201);
+    const approval = await (await automationAction(req("/api/v1/frota/automacoes", { id: auto.id, action: "request_approval" }))).json();
+    const activated = await automationAction(req("/api/v1/frota/automacoes", { id: auto.id, action: "activate", token: approval.approval.token }));
+    expect(activated.status).toBe(200);
+    const runBody = await (await automationAction(req("/api/v1/frota/automacoes", { id: auto.id, action: "run" }))).json();
+    return { auto, run: runBody.run };
+  }
+
+  const past = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString();
+  const future = (days: number) => {
+    const d = new Date(Date.now() + days * 86_400_000);
+    return `${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")}/${d.getUTCFullYear()}`;
+  };
+
+  it("A004 duplicado, A005 sem comprovante, A006 regressão e A007 intervalo <30min", async () => {
+    const { user, org, vehicle } = await makeVehicle("regras1@frota.com");
+    const base = { orgId: org.id, userId: user.id, vehicleId: vehicle.id, fuelType: "gasolina", source: "manual" as const };
+    const when = past(2);
+    await db.saveFuelEntry({ ...base, liters: 40, totalCents: 24000, fullTank: true, odometerKm: 1000, occurredAt: when, hasReceipt: false });
+    await db.saveFuelEntry({ ...base, liters: 30, totalCents: 18000, fullTank: true, odometerKm: 1400, occurredAt: when, hasReceipt: false });
+    await db.saveFuelEntry({ ...base, liters: 30, totalCents: 18000, fullTank: true, odometerKm: 1400, occurredAt: when, hasReceipt: true });
+    await db.saveFuelEntry({ ...base, liters: 30, totalCents: 18000, fullTank: true, odometerKm: 1300, occurredAt: past(1), hasReceipt: true });
+
+    const a004 = await activateAndRun("A004", vehicle.id);
+    expect(a004.run.results[0].result).toBe("matched");
+    const a005 = await activateAndRun("A005", vehicle.id);
+    expect(a005.run.results[0].result).toBe("matched");
+    const a006 = await activateAndRun("A006", vehicle.id);
+    expect(a006.run.results[0].result).toBe("matched");
+
+    const { user: user2, org: org2, vehicle: v2 } = await makeVehicle("regras2@frota.com");
+    await db.saveFuelEntry({ orgId: org2.id, userId: user2.id, vehicleId: v2.id, fuelType: "gasolina", source: "manual", liters: 20, totalCents: 12000, fullTank: true, odometerKm: 100, occurredAt: past(1) });
+    await db.saveFuelEntry({ orgId: org2.id, userId: user2.id, vehicleId: v2.id, fuelType: "gasolina", source: "manual", liters: 20, totalCents: 12000, fullTank: true, odometerKm: 300, occurredAt: new Date(new Date(past(1)).getTime() + 10 * 60_000).toISOString() });
+    const a007 = await activateAndRun("A007", v2.id);
+    expect(a007.run.results[0].result).toBe("matched");
+  });
+
+  it("A041/A043 CNH por motorista e A050 documento ausente", async () => {
+    const { user, org, vehicle } = await makeVehicle("regras3@frota.com");
+    await db.saveMotorista({
+      orgId: org.id, userId: user.id, nome: "Vence Logo", cpf: "52998224725", dataNascimento: "15/03/1990",
+      documento: "111", tipoDocumento: "cnh", validade: future(10), payloadHash: "h-a041",
+    });
+    await db.saveMotorista({
+      orgId: org.id, userId: user.id, nome: "Já Venceu", cpf: "52998224725", dataNascimento: "15/03/1990",
+      documento: "222", tipoDocumento: "cnh", validade: future(-3), payloadHash: "h-a043",
+    });
+
+    const a041 = await activateAndRun("A041");
+    expect(a041.run.results.some((r: { result: string }) => r.result === "matched")).toBe(true);
+    const a043 = await activateAndRun("A043");
+    expect(a043.run.results.some((r: { result: string }) => r.result === "matched")).toBe(true);
+
+    const a050 = await activateAndRun("A050", vehicle.id);
+    expect(a050.run.results[0].result).toBe("matched");
+    expect(a050.run.results[0].metrics.required_documents_missing).toBe(2);
+  });
+
+  it("A063 ocioso + A112 leitura desatualizada, A016 km restante, A019 vencida", async () => {
+    const { user, org, vehicle } = await makeVehicle("regras4@frota.com");
+    await db.saveFuelEntry({
+      orgId: org.id, userId: user.id, vehicleId: vehicle.id, fuelType: "gasolina", liters: 40,
+      totalCents: 24000, fullTank: true, odometerKm: 49600, occurredAt: past(10), source: "manual",
+    });
+    await db.updateVeiculo(org.id, vehicle.id, { odometerKm: 49600 });
+    await db.saveMaintenancePlan({
+      orgId: org.id, userId: user.id, vehicleId: vehicle.id, name: "Óleo",
+      intervalKm: 5000, lastServiceKm: 45000,
+    });
+
+    const a063 = await activateAndRun("A063", vehicle.id);
+    expect(a063.run.results[0].result).toBe("matched");
+    const a112 = await activateAndRun("A112", vehicle.id);
+    expect(a112.run.results[0].result).toBe("matched");
+    const a016 = await activateAndRun("A016", vehicle.id);
+    expect(a016.run.results[0].result).toBe("matched");
+    expect(a016.run.results[0].metrics.km_remaining_to_service).toBe(400);
+
+    await db.updateVeiculo(org.id, vehicle.id, { odometerKm: 51000 });
+    const a019 = await activateAndRun("A019", vehicle.id);
+    expect(a019.run.results[0].result).toBe("matched");
+  });
+
+  it("financeiro: A081 custo/km, A082 orçamento, A085 sem centro, A086 alçada; A117 resumo org", async () => {
+    const { user, org, vehicle } = await makeVehicle("regras5@frota.com");
+    await db.saveFuelEntry({
+      orgId: org.id, userId: user.id, vehicleId: vehicle.id, fuelType: "gasolina", liters: 100,
+      totalCents: 60000, fullTank: true, odometerKm: 1000, occurredAt: past(1), source: "manual",
+    });
+    await db.saveFuelEntry({
+      orgId: org.id, userId: user.id, vehicleId: vehicle.id, fuelType: "gasolina", liters: 100,
+      totalCents: 60000, fullTank: true, odometerKm: 2000, occurredAt: past(0), source: "manual",
+    });
+    await db.saveExpense({
+      orgId: org.id, userId: user.id, category: "Manutenção", description: "Revisão cara",
+      amountCents: 600000, vehicleId: vehicle.id, competence: new Date().toISOString().slice(0, 7),
+      status: "submitted", hasReceipt: true,
+    });
+
+    const a081 = await activateAndRun("A081", vehicle.id);
+    expect(a081.run.results[0].result).toBe("matched");
+    const a082 = await activateAndRun("A082", vehicle.id);
+    expect(a082.run.results[0].result).toBe("matched");
+    const a085 = await activateAndRun("A085", vehicle.id);
+    expect(a085.run.results[0].result).toBe("matched");
+    const a086 = await activateAndRun("A086", vehicle.id);
+    expect(a086.run.results[0].result).toBe("matched");
+
+    const a117 = await activateAndRun("A117");
+    expect(a117.run.results[0].result).toBe("matched");
+    expect(a117.run.results[0].entityId).toBe("org");
+  });
+});

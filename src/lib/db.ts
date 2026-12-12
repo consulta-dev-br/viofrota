@@ -197,6 +197,7 @@ interface StoredFuelEntry {
   odometerKm: number;
   occurredAt: string;
   externalId?: string;
+  hasReceipt?: boolean;
   source: string;
   createdAt: string;
 }
@@ -215,6 +216,7 @@ interface StoredExpense {
   status: string;
   allocationsCents?: number[];
   externalId?: string;
+  hasReceipt?: boolean;
   createdAt: string;
 }
 
@@ -254,6 +256,7 @@ interface StoredWorkOrder {
   status: string;
   budgetCents?: number | null;
   odometerKm?: number | null;
+  dueAt?: string;
   openedAt: string;
   closedAt?: string | null;
   createdAt: string;

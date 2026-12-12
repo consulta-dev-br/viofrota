@@ -39,6 +39,7 @@ export async function POST(request: Request) {
       status: "submitted",
       allocationsCents: splitCents(body.amountCents, body.splitParts ?? 1),
       externalId: body.externalId,
+      hasReceipt: body.hasReceipt ?? false,
     });
     return apiResponse({ success: true, despesa: record }, { status: 201 });
   } catch (error) {
