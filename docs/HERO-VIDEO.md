@@ -1,11 +1,10 @@
-# Vídeo cinematográfico do hero — storyboard (NÃO executado)
+# Vídeo cinematográfico do hero — storyboard + manifesto
 
-> Status em 12/12/2026: **gerado localmente de forma procedural** (sem IA paga):
-> desenho quadro a quadro em Python/PIL (`scripts/render-hero-video.py`) +
-> ffmpeg (H.264, vinheta, grão). As tentativas por IA foram: `litellm-video`
-> (proxy local `:4000` fora do ar) e `generate_video` do ambiente
-> ("balance is empty") — o prompt abaixo fica como referência para uma
-> versão fotográfica futura, se desejada.
+> Status em 12/12/2026: **gerado no Gemini (Chrome do operador, logado)** e
+> comprimido localmente. Antes disso, uma versão procedural (Python/PIL +
+> ffmpeg, `scripts/render-hero-video.py`) foi gerada e serviu de placeholder;
+> as tentativas via `litellm-video` (proxy `:4000` fora do ar) e
+> `generate_video` do ambiente ("balance is empty") estão no histórico do chat.
 
 ## Cena pretendida
 
@@ -34,15 +33,11 @@ no text, no logos, no people faces visible
    com `prefers-reduced-motion` → não autoplay (mostrar só o pôster).
 4. Preencher o manifesto abaixo e commitar vídeo + pôster + manifesto.
 
-## Manifesto (geração procedural local)
+## Manifesto (geração via Gemini no Chrome do operador)
 
-- Arquivo: `public/media/hero-frota.mp4` (+ `hero-frota-poster.jpg`)
-- Duração / resolução / codec / tamanho: 8s · 1280×720 · H.264 · ~253 KB (30fps, sem áudio)
-- Prompt usado: o da seção "Prompt" era para IA; a versão entregue foi **desenhada em código**
-  (`scripts/render-hero-video.py`): céu de amanhecer em gradiente, sol baixo, montanhas em
-  parallax, postes passando, caminhão em perfil com logo V-rota na lateral, rodas girando,
-  marcações da pista em movimento, vinheta + grão via ffmpeg.
-- Modelo/ferramenta e data: Python/PIL + ffmpeg 8.1, 12/12/2026 (sem crédito de IA)
-- Revisão visual: pôster conferido (composição limpa; estilo ilustração flat intencional);
-  hero conferido por screenshot no servidor local. Em movimento: tracking lateral com
-  parallax — loop de 8s adequado a fundo ambiente sob overlay.
+- Arquivo: `public/media/hero-frota.mp4` (+ `hero-frota-poster.jpg`, frame de 2s)
+- Duração / resolução / codec / tamanho: 10s · 1280×720 · H.264 sem áudio · ~782 KB (comprimido de 3,6 MB com crf 27)
+- Prompt usado: o da seção "Prompt efetivamente tentado" acima (tracking aéreo, amanhecer, sem texto/logos)
+- Modelo/ferramenta e data: **Gemini (conta do operador, Chrome logado)**, geração "Criar vídeo" 16:9, 12/12/2026; download pelo botão "Baixar vídeo" do Gemini; pós-processamento ffmpeg (compressão + remoção de áudio)
+- Revisão visual: caminhão branco em rodovia ao amanhecer, composição com espaço escuro à esquerda para o texto; pôster conferido; hero conferido por screenshot com o vídeo tocando sob overlay gradiente e mockup de vidro
+- Nota: a versão procedural anterior (`scripts/render-hero-video.py`) continua no repo como alternativa executável sem IA; tentativas por `litellm-video` (proxy `:4000` fora do ar) e `generate_video` do ambiente (saldo zerado) estão registradas no histórico do chat.
