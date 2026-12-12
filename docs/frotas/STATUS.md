@@ -9,7 +9,11 @@
 ## Bloqueado por integração externa (único executor restante)
 - **A052 (recall identificado)**: depende de consulta autorizada a base externa de recalls — não há fonte/feed configurado. As demais regras usam dados declarados na plataforma (preço de referência configurável na condição em A003, comprovante declarado em A014/A091, cerca virtual pela base do veículo em A107), sem afirmar integração real com ANP/OCR/cartões.
 
-## Dependem de contas/credenciais do operador (testes finais ao vivo)
+## Dependem de contas/credenciais do operador (testes finais ao vivo) — ⏸️ PAUSADO
+
+> **Decisão do operador (12/12/2026): esta etapa fica parada** até as credenciais
+> serem disponibilizadas. Detalhes, checklist de retomada e substitutos atuais:
+> [`TESTES-AO-VIVO.md`](TESTES-AO-VIVO.md).
 - ChatGPT/MCP externo real (conta + workspace com MCP custom liberado)
 - WhatsApp oficial Meta (Cloud API, templates e opt-in) — hoje sandbox HMAC/dedup
 - Rastreador/GPS real (device + credenciais; adapter e replay sintético prontos)
