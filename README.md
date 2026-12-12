@@ -97,6 +97,27 @@ A resposta traz `data` (campos do documento), `metadata.template_name` (document
 - Body limit, validação Zod em toda rota, rate limit por escopo.
 - Antes de publicar: `npm run security:check` (lint + typecheck + test + build).
 
+## ⚠️ Responsabilidade operacional (leia antes de implantar)
+
+Quem usa, revisa ou implanta este software assume a responsabilidade
+operacional sobre o ambiente onde ele roda:
+
+- **Segredos nunca saem da máquina**: nada de `.env`, `VIO_API_KEY`,
+  `SESSION_SECRET` ou `DATA_ENCRYPTION_KEY` em Git, issues, chats ou logs.
+- **Backup verificado antes de qualquer mudança** em produção (banco SQLite
+  + volume de dados), com restore testado. Backup sem verificação = sem backup.
+- **Portão GO/NO-GO**: commit identificado + build verde + healthcheck OK +
+  rollback definido. Um item vermelho = não implanta.
+- **Chaves de criptografia são sua responsabilidade**: guarde a
+  `DATA_ENCRYPTION_KEY` separada do backup; perdê-la significa perder os
+  dados criptografados.
+- **Após a migração** do JSON legado, apague `db.json.migrated` (ainda em
+  texto puro) com segurança depois de confirmar o SQLite íntegro.
+- Registre o resultado (data, commit, parecer) sem expor PII nem credenciais.
+
+> Software sem backup verificado, sem healthcheck e sem rollback não entra
+> em produção — independente de urgência ou demonstração.
+
 ## Licença
 
 MIT
