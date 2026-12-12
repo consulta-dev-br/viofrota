@@ -6,6 +6,7 @@
   "scripts": {
     "predev": "node scripts/prepare-scanner-assets.mjs",
     "dev": "next dev",
+    "dev:https": "bash scripts/prepare-dev-cert.sh && next dev --experimental-https --experimental-https-key certificates/localhost-key.pem --experimental-https-cert certificates/localhost.pem -p 3000 -H 127.0.0.1",
     "prebuild": "node scripts/prepare-scanner-assets.mjs",
     "build": "next build",
     "scanner:assets": "node scripts/prepare-scanner-assets.mjs",

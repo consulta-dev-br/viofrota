@@ -25,6 +25,7 @@ const NAV = [
   { href: "/dashboard/webhooks", label: "Webhooks" },
   { href: "/dashboard/equipe", label: "Equipe" },
   { href: "/dashboard/api-keys", label: "Chaves API" },
+  { href: "/dashboard/autofill", label: "Autofill" },
   { href: "/dashboard/demo", label: "Demo" },
 ];
 

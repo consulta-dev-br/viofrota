@@ -39,6 +39,9 @@ allure-report/
 # assets do scanner (gerados de node_modules/zxing-wasm)
 public/wasm/
 
+# certificado local de desenvolvimento (dev:https)
+certificates/
+
 # e2e (playwright)
 .e2e-data/
 test-results/
