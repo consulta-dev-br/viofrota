@@ -25,8 +25,26 @@ export default function QrCapture({ label = "Enviar foto/QR Code", onPayload, di
       setError(null);
       setFileName(file.name);
       try {
-        const { readBarcodes } = await import("zxing-wasm/reader");
-        const results = await readBarcodes(file, { formats: ["QRCode"] });
+        const { prepareZXingModule, readBarcodes } = await import("zxing-wasm/reader");
+        // WASM same-origin (public/wasm, via prepare-scanner-assets) — o padrão
+        // da lib aponta para um CDN, bloqueado pela nossa CSP.
+        await prepareZXingModule({
+          fireImmediately: true,
+          overrides: {
+            locateFile: (file: string) => (file.endsWith(".wasm") ? "/wasm/zxing_reader.wasm" : file),
+          },
+        }).catch(() => undefined);
+        // Blob direto falha em alguns runtimes do zxing-wasm; ImageData é o caminho suportado.
+        const bitmap = await createImageBitmap(file);
+        const canvas = document.createElement("canvas");
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        if (!ctx) throw new Error("canvas indisponível");
+        ctx.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const results = await readBarcodes(imageData, { formats: ["QRCode"], tryHarder: true });
         const result = results[0];
         if (!result) {
           setError("Nenhum QR Code encontrado na imagem. Tente uma foto mais nítida.");

@@ -71,3 +71,14 @@ Se havia um `db.json` legado: confirme a migração para `db.sqlite` e
 
 Um item vermelho = **NO-GO**: não implante. Registre data, commit e parecer
 sem expor segredos nem PII.
+
+## E2E (Playwright)
+
+```bash
+npm run e2e:install   # baixa o Chromium (uma vez)
+npm run e2e           # sobe mocks (VIO/SMTP) + app dev e roda o fluxo completo
+```
+
+O fluxo cobre login OTP (código capturado do SMTP fake), scan de QR de teste
+com foto, histórico, alerta de vencimento, criação de chave de API na UI e
+chamada MCP com essa chave. Roda no CI em job próprio.

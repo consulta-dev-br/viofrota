@@ -35,3 +35,11 @@ coverage/
 # allure (relatório de testes — regenerar com npm run test:allure)
 allure-results/
 allure-report/
+
+# assets do scanner (gerados de node_modules/zxing-wasm)
+public/wasm/
+
+# e2e (playwright)
+.e2e-data/
+test-results/
+playwright-report/

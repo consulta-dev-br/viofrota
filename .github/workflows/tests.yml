@@ -54,3 +54,25 @@ jobs:
       - run: npm ci
       - name: Teste do backend Postgres (snapshot)
         run: npx vitest run src/lib/postgres.test.ts
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Instalar Chromium (Playwright)
+        run: npx playwright install --with-deps chromium
+      - name: E2E completo (login OTP → scan → vencimento → MCP)
+        run: npm run e2e
+      - name: Relatório Playwright
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report
+          retention-days: 7
+          if-no-files-found: ignore

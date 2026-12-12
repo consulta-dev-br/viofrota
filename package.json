@@ -4,13 +4,18 @@
   "private": true,
   "description": "viofrota - SaaS open source de validação de documentos VIO (CNH, CIN, CRLV-e) para frotas, transporte e portaria, construído sobre a API do consulta.dev.br",
   "scripts": {
+    "predev": "node scripts/prepare-scanner-assets.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/prepare-scanner-assets.mjs",
     "build": "next build",
+    "scanner:assets": "node scripts/prepare-scanner-assets.mjs",
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:allure": "ALLURE_REPORT=1 vitest run && allure generate allure-results --clean -o allure-report",
+    "e2e": "playwright test",
+    "e2e:install": "playwright install chromium",
     "security:check": "npm run lint && npm run typecheck && npm run test && npm run build"
   },
   "dependencies": {
@@ -26,9 +31,11 @@
     "zxing-wasm": "^3.1.3"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@types/node": "^22.20.1",
     "@types/nodemailer": "^7.0.0",
     "@types/pg": "^8.23.1",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.5",
     "allure": "^3.34.1",
@@ -37,6 +44,7 @@
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.3.4",
     "postcss": "^8.5.12",
+    "qrcode": "^1.5.4",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.7.3",
     "vitest": "^4.1.11"
