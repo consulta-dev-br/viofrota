@@ -9,9 +9,9 @@
 
 | ID | Status após correção | Observação |
 |---|---|---|
-| B1 | Mitigado parcialmente | Retenção por prazo (`CONSULTA_RETENTION_DAYS`, default 365) e teto por usuário; exclusão de motorista/veículo remove consultas do mesmo payload e poda fotos órfãs. **Pendente:** criptografia em repouso dos campos/fotos. |
+| B1 | Corrigido (2026-12-12) | Retenção por prazo/teto por usuário; exclusão em cascata + poda de fotos. **Criptografia em repouso (AES-256-GCM)** dos campos de PII no SQLite e das fotos em disco (`DATA_ENCRYPTION_KEY` obrigatória em produção). |
 | B2 | Corrigido | `hashOtp` falha em produção sem segredo; OTP nunca é logado em produção e a falta de SMTP retorna erro (503) em vez de expor o código. |
-| B3 | Mitigado | Erro de parse não vira banco vazio; escrita com arquivo temporário único por processo + `fsync` + backup `db.json.bak`. **Pendente:** lock entre múltiplos processos/instâncias (usar SQLite/Postgres). |
+| B3 | Corrigido (2026-12-12) | **SQLite (node:sqlite, WAL, `BEGIN IMMEDIATE`, busy_timeout)** substitui o JSON: escrita transacional segura entre processos no mesmo disco, migração automática do `db.json` legado (arquivado como `db.json.migrated`). Parse inválido continua falhando fechado. |
 | B4 | Corrigido | `X-Forwarded-For`/`x-real-ip` só são confiáveis com `TRUSTED_PROXY_HOPS > 0` explicitamente configurado. |
 | H1 | Corrigido | Headers `nosniff`, frame denial, referrer, permissions, CSP e HSTS (produção) em todas as rotas. |
 | H2 | Corrigido | Mutações autenticadas conferem `Origin` same-host quando presente (`assertSameOrigin`), mantendo `SameSite=Strict`. |

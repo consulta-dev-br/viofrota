@@ -1,5 +1,8 @@
 # RELATÓRIO TÉCNICO — viofrota (para revisão)
 
+> **Atualização 2026-12-12:** persistência migrada de JSON para **SQLite criptografado**
+> (AES-256-GCM) — ver seção 6 e `auditoria-site.md`. O restante descreve o estado na data original.
+
 > **Pedido:** revisar este relatório e o código-fonte apontado, apontando falhas de
 > segurança, arquitetura, correções funcionais e melhorias.
 > **Repositório:** https://github.com/consulta-dev-br/viofrota (público)

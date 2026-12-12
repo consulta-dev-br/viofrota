@@ -15,6 +15,7 @@ const savedEnv = { ...process.env };
 beforeAll(() => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "viofrota-test-"));
   process.env.DATA_DIR = dataDir;
+  process.env.DATA_ENCRYPTION_KEY = "test-encryption-key-at-least-32-characters!!";
 });
 
 afterAll(() => {
@@ -117,5 +118,97 @@ describe("persistência e exclusão em cascata", () => {
     expect(db.deleteMotorista(user.id, motorista.id)).toBe(true);
     expect(db.listConsultas(user.id).some((c) => c.payloadHash === "hashcascade")).toBe(false);
     expect(fs.existsSync(path.join(dataDir, "photos", photoFile!))).toBe(false);
+  });
+});
+
+describe("criptografia em repouso + SQLite", () => {
+  it("roundtrip AES-GCM e fail-closed em produção sem chave", async () => {
+    const { encryptString, decryptString } = await import("./encryption");
+    const cipher = encryptString("valor secreto");
+    expect(cipher).not.toContain("valor secreto");
+    expect(decryptString(cipher)).toBe("valor secreto");
+    expect(decryptString("texto puro legado")).toBe("texto puro legado");
+
+    const env = process.env as Record<string, string | undefined>;
+    const prevKey = env.DATA_ENCRYPTION_KEY;
+    const prevNodeEnv = env.NODE_ENV;
+    delete env.DATA_ENCRYPTION_KEY;
+    env.NODE_ENV = "production";
+    try {
+      expect(() => encryptString("x")).toThrow(/obrigatória em produção/);
+    } finally {
+      env.DATA_ENCRYPTION_KEY = prevKey;
+      env.NODE_ENV = prevNodeEnv;
+    }
+  });
+
+  it("PII e foto não ficam em claro no disco; foto volta descriptografada", async () => {
+    const { readPhoto } = await import("./photos");
+    const user = db.createUser("sigilo@exemplo.com");
+    const photoFile = savePhoto(user.id, "hashsigilo", PNG_BASE64);
+    expect(photoFile).toBeDefined();
+
+    db.saveMotorista({
+      userId: user.id,
+      nome: "Nome Sigiloso",
+      cpf: "52998224725",
+      dataNascimento: "15/03/1990",
+      documento: "DOCSIGILO1",
+      tipoDocumento: "cnh",
+      payloadHash: "hashsigilo",
+      photoFile,
+    });
+
+    const rawFiles = [path.join(dataDir, "db.sqlite"), path.join(dataDir, "db.sqlite-wal")]
+      .filter((f) => fs.existsSync(f))
+      .map((f) => fs.readFileSync(f).toString("latin1"))
+      .join("");
+    expect(rawFiles).not.toContain("Nome Sigiloso");
+    expect(rawFiles).not.toContain("52998224725");
+    expect(rawFiles).not.toContain("sigilo@exemplo.com");
+    expect(fs.existsSync(path.join(dataDir, "db.sqlite"))).toBe(true);
+
+    const photoRaw = fs.readFileSync(path.join(dataDir, "photos", photoFile!));
+    expect(photoRaw.subarray(0, 4).equals(Buffer.from("VFEN"))).toBe(true);
+    const restored = readPhoto(user.id, photoFile!);
+    expect(restored?.subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  });
+
+  it("migra db.json legado para SQLite e arquiva o legado", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "viofrota-legacy-"));
+    const legacy = {
+      users: [{ id: "usr_legado", email: "legado@exemplo.com", createdAt: "2026-01-01T00:00:00.000Z" }],
+      otps: [],
+      sessions: [],
+      rateLimits: {},
+      motoristas: [{
+        id: "moto_legado",
+        userId: "usr_legado",
+        nome: "Legado Silva",
+        cpf: "52998224725",
+        dataNascimento: "01/01/1980",
+        documento: "999",
+        tipoDocumento: "cnh",
+        payloadHash: "hashlegado",
+        createdAt: "2026-01-01T00:00:00.000Z",
+      }],
+      veiculos: [],
+      checkins: [],
+      consultas: [],
+    };
+    fs.writeFileSync(path.join(dir, "db.json"), JSON.stringify(legacy), "utf8");
+    process.env.DATA_DIR = dir;
+    try {
+      const list = db.listMotoristas("usr_legado");
+      expect(list).toHaveLength(1);
+      expect(list[0].nome).toBe("Legado Silva");
+      expect(fs.existsSync(path.join(dir, "db.sqlite"))).toBe(true);
+      expect(fs.existsSync(path.join(dir, "db.json"))).toBe(false);
+      expect(fs.existsSync(path.join(dir, "db.json.migrated"))).toBe(true);
+      expect(db.getUserByEmail("legado@exemplo.com")?.id).toBe("usr_legado");
+    } finally {
+      process.env.DATA_DIR = dataDir;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

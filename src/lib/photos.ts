@@ -1,5 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
+import { decryptBytes, encryptBytes } from "./encryption";
+
+const ENC_MAGIC = Buffer.from("VFENC1\n", "utf8");
 
 /**
  * Fotos dos documentos (PNG Base64 retornado pelo motor) ficam em
@@ -30,7 +33,7 @@ export function savePhoto(userId: string, payloadHash: string, photoBase64: stri
     if (!buffer.length || buffer.length > MAX_PHOTO_BYTES) return undefined;
     if (!buffer.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) return undefined;
     const name = `${userId}_${payloadHash}.png`;
-    fs.writeFileSync(path.join(photosDir(), name), buffer, { mode: 0o600 });
+    fs.writeFileSync(path.join(photosDir(), name), Buffer.concat([ENC_MAGIC, encryptBytes(buffer)]), { mode: 0o600 });
     return name;
   } catch {
     return undefined;
@@ -53,7 +56,12 @@ export function readPhoto(ownerId: string, name: string): Buffer | null {
   const safe = safeFileName(name);
   if (!safe || !safe.startsWith(`${ownerId}_`)) return null;
   try {
-    return fs.readFileSync(path.join(photosDir(), safe));
+    const raw = fs.readFileSync(path.join(photosDir(), safe));
+    // Arquivos legados (PNG puro) continuam legíveis; novos vêm criptografados.
+    if (raw.subarray(0, ENC_MAGIC.length).equals(ENC_MAGIC)) {
+      return decryptBytes(raw.subarray(ENC_MAGIC.length));
+    }
+    return raw;
   } catch {
     return null;
   }

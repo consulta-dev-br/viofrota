@@ -20,7 +20,7 @@ Construído sobre a API do [consulta.dev.br](https://consulta.dev.br), na mesma 
 App (foto/QR) ──payload base64──► viofrota (Next.js) ──X-API-Key──► API consulta.dev.br
                                         │
                                         ├── regras: idade, CPF, placa, vencimento
-                                        ├── persistência (.data/db.json)
+                                        ├── persistência (SQLite criptografado em .data/)
                                         └── resposta JSON ao painel
 ```
 
@@ -72,7 +72,8 @@ src/
 └── lib/
     ├── vio-client.ts            # cliente da API consulta.dev.br
     ├── rules.ts                 # regras: idade, CPF, placa, vencimento
-    ├── db.ts                    # armazenamento JSON
+    ├── db.ts                    # SQLite (node:sqlite) + migração do JSON legado
+    ├── encryption.ts            # AES-256-GCM (PII em repouso)
     ├── auth.ts / security.ts    # OTP, sessões, cripto
     └── mail.ts                  # envio de OTP (SMTP)
 ```
@@ -91,6 +92,7 @@ A resposta traz `data` (campos do documento), `metadata.template_name` (document
 ## Segurança
 
 - Segredos só via ambiente (`.env` nunca versionado; `.data/` ignorado).
+- PII criptografada em repouso (AES-256-GCM, `DATA_ENCRYPTION_KEY` obrigatória em produção). Na migração do JSON legado, o arquivo antigo é arquivado como `db.json.migrated` (0600, ainda em texto puro) — **apague-o com segurança após confirmar que o SQLite abriu corretamente**.
 - OTP com hash HMAC, expiração e limite de tentativas.
 - Body limit, validação Zod em toda rota, rate limit por escopo.
 - Antes de publicar: `npm run security:check` (lint + typecheck + test + build).

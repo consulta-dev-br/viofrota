@@ -1,18 +1,23 @@
 import fs from "node:fs";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { hashOtp, randomId, randomToken, safeEqual, sha256 } from "./security";
+import { decryptString, encryptString, isEncrypted } from "./encryption";
 import { pruneUnreferencedPhotos } from "./photos";
 
 /**
- * Armazenamento em arquivo JSON simples, na mesma filosofia do consulta.dev.br
- * para ambientes pequenos. NÃO gravar PII em log; os dados do documento ficam
- * criptografados? — por ora em claro apenas no diretório .data (0700/0600),
- * que não é versionado. Ver docs/04-arquitetura.md para evoluir a SQLite.
+ * Persistência em SQLite (node:sqlite, WAL) com PII criptografada em repouso
+ * (AES-256-GCM, ver encryption.ts). Um único registro app_state guarda o
+ * snapshot serializado — suficiente para o porte do viofrota e com escrita
+ * transacional (BEGIN IMMEDIATE) segura entre processos no mesmo disco.
+ * Migração automática: se houver db.json legado e nenhum SQLite, o legado é
+ * lido, gravado no SQLite e arquivado como db.json.migrated (0600).
  */
 
 interface StoredUser {
   id: string;
   email: string;
+  emailHash?: string;
   createdAt: string;
 }
 
@@ -117,23 +122,132 @@ const EMPTY: DatabaseSchema = {
 };
 
 function dataDir(): string {
-  return process.env.DATA_DIR || path.join(process.cwd(), ".data");
+  return process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(process.cwd(), ".data");
 }
 
-function dbFile(): string {
+function sqliteFile(): string {
+  return path.join(dataDir(), "db.sqlite");
+}
+
+function legacyFile(): string {
   return path.join(dataDir(), "db.json");
 }
 
-function loadDB(): DatabaseSchema {
-  let raw: string;
-  try {
-    raw = fs.readFileSync(dbFile(), "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException)?.code === "ENOENT") return structuredClone(EMPTY);
-    throw error;
+function ensureDataDir(): void {
+  fs.mkdirSync(dataDir(), { recursive: true, mode: 0o700 });
+  try { fs.chmodSync(dataDir(), 0o700); } catch { /* permissões do SO */ }
+}
+
+function applyPrivatePermissions(): void {
+  for (const file of [sqliteFile(), `${sqliteFile()}-wal`, `${sqliteFile()}-shm`]) {
+    if (fs.existsSync(file)) {
+      try { fs.chmodSync(file, 0o600); } catch { /* terceiro */ }
+    }
   }
-  // Corrupção NÃO vira "banco vazio": falhar fechado preserva o arquivo para recuperação.
-  const parsed = JSON.parse(raw) as Partial<DatabaseSchema>;
+}
+
+function openDatabase(): DatabaseSync {
+  ensureDataDir();
+  const database = new DatabaseSync(sqliteFile(), {
+    enableForeignKeyConstraints: true,
+    enableDoubleQuotedStringLiterals: false,
+  });
+  database.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA synchronous = FULL;
+    PRAGMA busy_timeout = 5000;
+    CREATE TABLE IF NOT EXISTS app_state (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      payload TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    ) STRICT;
+  `);
+  applyPrivatePermissions();
+  return database;
+}
+
+function writeSnapshot(serialized: string): void {
+  const database = openDatabase();
+  try {
+    database.exec("BEGIN IMMEDIATE");
+    database.prepare(`
+      INSERT INTO app_state (id, payload, updated_at)
+      VALUES (1, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+    `).run(serialized, new Date().toISOString());
+    database.exec("COMMIT");
+  } catch (error) {
+    try { database.exec("ROLLBACK"); } catch { /* sem transação ativa */ }
+    throw error;
+  } finally {
+    database.close();
+    applyPrivatePermissions();
+  }
+}
+
+function readSnapshot(): string | null {
+  if (!fs.existsSync(sqliteFile())) return null;
+  const database = openDatabase();
+  try {
+    const row = database.prepare("SELECT payload FROM app_state WHERE id = 1").get() as
+      | { payload: string }
+      | undefined;
+    return row?.payload ?? null;
+  } finally {
+    database.close();
+    applyPrivatePermissions();
+  }
+}
+
+function archiveLegacyJson(): void {
+  const legacy = legacyFile();
+  if (!fs.existsSync(legacy)) return;
+  const archived = `${legacy}.migrated`;
+  fs.copyFileSync(legacy, archived);
+  try { fs.chmodSync(archived, 0o600); } catch { /* permissões do SO */ }
+  fs.unlinkSync(legacy);
+}
+
+function enc(obj: Record<string, unknown>, key: string): void {
+  const value = obj[key];
+  if (typeof value === "string" && value && !isEncrypted(value)) obj[key] = encryptString(value);
+}
+
+function dec(obj: Record<string, unknown>, key: string): void {
+  const value = obj[key];
+  if (typeof value === "string" && value) obj[key] = decryptString(value);
+}
+
+/** Criptografa os campos de PII antes de gravar o snapshot. */
+function serializeState(data: DatabaseSchema): string {
+  const state = structuredClone(data);
+  for (const u of state.users) {
+    u.emailHash = sha256(u.email.trim().toLowerCase());
+    enc(u as unknown as Record<string, unknown>, "email");
+  }
+  for (const m of state.motoristas) {
+    const r = m as unknown as Record<string, unknown>;
+    enc(r, "nome"); enc(r, "cpf"); enc(r, "dataNascimento"); enc(r, "documento");
+  }
+  for (const v of state.veiculos) {
+    const r = v as unknown as Record<string, unknown>;
+    enc(r, "placa"); enc(r, "renavam"); enc(r, "chassi"); enc(r, "proprietario");
+  }
+  for (const c of state.checkins) {
+    const r = c as unknown as Record<string, unknown>;
+    enc(r, "nome"); enc(r, "documento");
+  }
+  for (const c of state.consultas) {
+    for (const key of Object.keys(c.campos)) {
+      if (c.campos[key]) c.campos[key] = encryptString(c.campos[key]);
+    }
+  }
+  return JSON.stringify(state);
+}
+
+/** Descriptografa PII do snapshot; valores legados em claro são tolerados. */
+function deserializeState(serialized: string): DatabaseSchema {
+  const parsed = JSON.parse(serialized) as Partial<DatabaseSchema>;
   const merged: DatabaseSchema = { ...structuredClone(EMPTY), ...parsed };
   for (const key of ["users", "otps", "sessions", "motoristas", "veiculos", "checkins", "consultas"] as const) {
     if (!Array.isArray(merged[key])) throw new Error(`Banco inválido: coleção ${key} ausente`);
@@ -141,24 +255,41 @@ function loadDB(): DatabaseSchema {
   if (!merged.rateLimits || typeof merged.rateLimits !== "object" || Array.isArray(merged.rateLimits)) {
     throw new Error("Banco inválido: rateLimits ausente");
   }
+  for (const u of merged.users) dec(u as unknown as Record<string, unknown>, "email");
+  for (const m of merged.motoristas) {
+    const r = m as unknown as Record<string, unknown>;
+    dec(r, "nome"); dec(r, "cpf"); dec(r, "dataNascimento"); dec(r, "documento");
+  }
+  for (const v of merged.veiculos) {
+    const r = v as unknown as Record<string, unknown>;
+    dec(r, "placa"); dec(r, "renavam"); dec(r, "chassi"); dec(r, "proprietario");
+  }
+  for (const c of merged.checkins) {
+    const r = c as unknown as Record<string, unknown>;
+    dec(r, "nome"); dec(r, "documento");
+  }
+  for (const c of merged.consultas) {
+    for (const key of Object.keys(c.campos)) c.campos[key] = decryptString(c.campos[key]);
+  }
   return merged;
 }
 
-function saveDB(data: DatabaseSchema): void {
-  const dir = dataDir();
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const target = dbFile();
-  const tmp = `${target}.${process.pid}.${randomToken().slice(0, 12)}.tmp`;
-  const fd = fs.openSync(tmp, "w", 0o600);
-  try {
-    fs.writeFileSync(fd, JSON.stringify(data, null, 2), "utf8");
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
+function loadDB(): DatabaseSchema {
+  const snapshot = readSnapshot();
+  if (snapshot !== null) return deserializeState(snapshot);
+
+  if (fs.existsSync(legacyFile())) {
+    // Corrupção NÃO vira "banco vazio": falhar fechado preserva o arquivo.
+    const legacy = deserializeState(fs.readFileSync(legacyFile(), "utf8"));
+    writeSnapshot(serializeState(legacy));
+    archiveLegacyJson();
+    return legacy;
   }
-  // Backup da última versão válida antes de substituir.
-  try { fs.copyFileSync(target, `${target}.bak`); } catch { /* primeira escrita */ }
-  fs.renameSync(tmp, target);
+  return structuredClone(EMPTY);
+}
+
+function saveDB(data: DatabaseSchema): void {
+  writeSnapshot(serializeState(data));
 }
 
 function referencedPhotos(data: DatabaseSchema): Set<string> {
@@ -185,7 +316,8 @@ export const db = {
   // ── Usuários / sessões ─────────────────────────────
   getUserByEmail(email: string): StoredUser | null {
     const normalized = email.trim().toLowerCase();
-    return loadDB().users.find((u) => u.email === normalized) ?? null;
+    const emailHash = sha256(normalized);
+    return loadDB().users.find((u) => u.emailHash === emailHash || u.email === normalized) ?? null;
   },
 
   createUser(email: string): StoredUser {
