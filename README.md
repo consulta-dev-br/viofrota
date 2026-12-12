@@ -34,7 +34,8 @@ App (foto/QR) ──payload base64──► viofrota (Next.js) ──X-API-Key�
 
 ```bash
 cp .env.example .env
-# edite .env: VIO_API_KEY (crie em consulta.dev.br/dashboard) e SESSION_SECRET (openssl rand -hex 32)
+# edite .env: VIO_API_KEY (consulta.dev.br/dashboard), SESSION_SECRET e
+# DATA_ENCRYPTION_KEY (openssl rand -hex 32 cada um)
 npm ci
 npm run dev
 ```
@@ -44,9 +45,13 @@ npm run dev
 ### Docker
 
 ```bash
-cp .env.example .env   # configure VIO_API_KEY e SESSION_SECRET
+cp .env.example .env   # configure VIO_API_KEY, SESSION_SECRET e DATA_ENCRYPTION_KEY
 docker compose up --build
 ```
+
+📖 Passo a passo completo de instalação **e pré-testes obrigatórios**
+(gate, smoke, OTP, funcional, criptografia, backup/restore, rollback):
+[`docs/INSTALACAO.md`](docs/INSTALACAO.md).
 
 Acesse `http://localhost:3000`. Os dados ficam no volume `viofrota-data`.
 
