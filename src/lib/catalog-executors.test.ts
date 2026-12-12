@@ -66,6 +66,7 @@ async function runTemplate(templateId: string, dryRun = true) {
 
 describe("catálogo de automações", () => {
   it("todos os executores implementados rodam sem erro (dry-run varredura)", async () => {
+    // 119 execuções com persistência: estoura o timeout padrão de 5s em runners lentos.
     expect(AUTOMATION_TEMPLATES.length).toBeGreaterThanOrEqual(119);
     for (const template of AUTOMATION_TEMPLATES) {
       const auto = await db.saveAutomation({
@@ -83,7 +84,7 @@ describe("catálogo de automações", () => {
       const { results } = await runAutomation(ctx, auto, { dryRun: true });
       expect(results.length, template.templateId).toBeGreaterThanOrEqual(0);
     }
-  });
+  }, 60_000);
 
   it("A003 preço acima da referência configurada", async () => {
     await db.saveFuelEntry({
