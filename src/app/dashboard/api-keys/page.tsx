@@ -24,6 +24,12 @@ const ALL_SCOPES = [
   "consultas:read",
   "webhooks:manage",
   "mcp:tools",
+  "frota:read",
+  "frota:write",
+  "financeiro:manage",
+  "automacoes:manage",
+  "ocorrencias:manage",
+  "operacoes:manage",
 ];
 
 export default function ApiKeysPage() {

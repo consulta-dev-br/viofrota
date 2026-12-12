@@ -7,6 +7,8 @@ import { sha256 } from "./security";
 import { assertCanWrite, assertScope, type ActorContext } from "./require-user";
 import { dispatchWebhooksForUser } from "./webhook";
 import { getExpiringItems, expirySummary } from "./expiry";
+import { getFleetSummary } from "./fleet-report";
+import { overTank, priceCentsPerLiter } from "./fleet-math";
 
 /**
  * Servidor MCP do viofrota (JSON-RPC 2.0 sobre HTTP, stateless).
@@ -97,6 +99,58 @@ const TOOLS: ToolDef[] = [
       type: "object",
       properties: { dias: { type: "number", default: 90 } },
       additionalProperties: false,
+    },
+  },
+  {
+    name: "viofrota.fleet_summary",
+    description: "Resumo executivo da frota: veículos, gasto de combustível, custo/km, ocorrências abertas e manutenções devidas.",
+    scope: "frota:read",
+    inputSchema: { type: "object", properties: { dias: { type: "number", default: 30 } }, additionalProperties: false },
+  },
+  {
+    name: "viofrota.list_vehicles",
+    description: "Lista os veículos cadastrados na organização.",
+    scope: "frota:read",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "viofrota.record_fuel_entry",
+    description: "Registra um abastecimento (litros, total em centavos, tanque cheio, hodômetro) com idempotência por external_id.",
+    scope: "frota:write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        vehicle_id: { type: "string" },
+        liters: { type: "number" },
+        total_cents: { type: "number" },
+        full_tank: { type: "boolean" },
+        odometer_km: { type: "number" },
+        station: { type: "string" },
+        external_id: { type: "string" },
+      },
+      required: ["vehicle_id", "liters", "total_cents", "full_tank", "odometer_km"],
+    },
+  },
+  {
+    name: "viofrota.list_occurrences",
+    description: "Lista ocorrências da central da organização.",
+    scope: "ocorrencias:manage",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "viofrota.create_occurrence",
+    description: "Abre uma ocorrência na central (título, categoria, severidade).",
+    scope: "ocorrencias:manage",
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string" },
+        category: { type: "string" },
+        severity: { type: "string", enum: ["low", "medium", "high", "critical"] },
+        vehicle_id: { type: "string" },
+        description: { type: "string" },
+      },
+      required: ["title", "category"],
     },
   },
   {
@@ -298,6 +352,72 @@ async function callTool(ctx: ActorContext, name: string, args: Record<string, un
       const dias = typeof args.dias === "number" && args.dias > 0 ? Math.min(Math.floor(args.dias), 365) : 90;
       const items = await getExpiringItems(ctx.orgId, dias);
       return { items, summary: expirySummary(items) };
+    }
+
+    case "viofrota.fleet_summary": {
+      const dias = typeof args.dias === "number" && args.dias > 0 ? Math.min(Math.floor(args.dias), 365) : 30;
+      return { summary: await getFleetSummary(ctx.orgId, dias) };
+    }
+
+    case "viofrota.list_vehicles":
+      return { veiculos: await db.listVeiculos(ctx.orgId) };
+
+    case "viofrota.record_fuel_entry": {
+      const vehicleId = typeof args.vehicle_id === "string" ? args.vehicle_id : "";
+      const vehicle = await db.getVeiculo(ctx.orgId, vehicleId);
+      if (!vehicle) throw new Error("Veículo não encontrado nesta organização");
+      const externalId = typeof args.external_id === "string" ? args.external_id : undefined;
+      if (externalId) {
+        const existing = await db.findFuelEntryByExternalId(ctx.orgId, externalId);
+        if (existing) return { success: true, abastecimento: existing, idempotent: true };
+      }
+      const liters = typeof args.liters === "number" ? args.liters : 0;
+      const totalCents = typeof args.total_cents === "number" ? Math.round(args.total_cents) : 0;
+      const odometerKm = typeof args.odometer_km === "number" ? Math.round(args.odometer_km) : 0;
+      const record = await db.saveFuelEntry({
+        orgId: ctx.orgId,
+        userId: ctx.id,
+        vehicleId: vehicle.id,
+        station: typeof args.station === "string" ? args.station : undefined,
+        fuelType: vehicle.fuelType ?? "combustível",
+        liters,
+        totalCents,
+        fullTank: args.full_tank === true,
+        odometerKm,
+        occurredAt: new Date().toISOString(),
+        externalId,
+        source: "mcp",
+      });
+      if (odometerKm > (vehicle.odometerKm ?? 0)) {
+        await db.updateVeiculo(ctx.orgId, vehicle.id, { odometerKm });
+      }
+      return {
+        success: true,
+        abastecimento: record,
+        priceCentsPerLiter: priceCentsPerLiter(totalCents, liters),
+        overTank: overTank(liters, vehicle.tankCapacityL ?? null) === "matched",
+      };
+    }
+
+    case "viofrota.list_occurrences":
+      return { ocorrencias: await db.listOccurrences(ctx.orgId) };
+
+    case "viofrota.create_occurrence": {
+      const title = typeof args.title === "string" ? args.title : "";
+      const category = typeof args.category === "string" ? args.category : "Geral";
+      if (!title) throw new Error("title é obrigatório");
+      const severity = ["low", "medium", "high", "critical"].includes(String(args.severity)) ? String(args.severity) : "medium";
+      const occ = await db.saveOccurrence({
+        orgId: ctx.orgId,
+        userId: ctx.id,
+        title,
+        description: typeof args.description === "string" ? args.description : undefined,
+        category,
+        severity,
+        status: "open",
+        vehicleId: typeof args.vehicle_id === "string" ? args.vehicle_id : undefined,
+      });
+      return { success: true, ocorrencia: occ };
     }
 
     case "viofrota.render_consulta_card": {

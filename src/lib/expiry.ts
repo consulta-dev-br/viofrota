@@ -4,7 +4,7 @@ import { parseDate } from "./rules";
 export type ExpiryLevel = "overdue" | "critical" | "warning" | "ok";
 
 export interface ExpiringItem {
-  kind: "motorista";
+  kind: "motorista" | "documento";
   id: string;
   nome: string;
   documento: string;
@@ -21,26 +21,28 @@ export function expiryLevel(daysUntil: number): ExpiryLevel {
   return "ok";
 }
 
-/** Itens (CNH/CIN de motoristas) vencendo dentro da janela, do mais urgente primeiro. */
+/** Itens (CNH/CIN de motoristas + documentos da frota) vencendo dentro da janela. */
 export async function getExpiringItems(orgId: string, withinDays = 90, reference = new Date()): Promise<ExpiringItem[]> {
   const items: ExpiringItem[] = [];
-  for (const m of await await db.listMotoristas(orgId)) {
+  const consider = (item: Omit<ExpiringItem, "daysUntil" | "level" | "expiresAt">, date: Date) => {
+    const daysUntil = Math.floor((date.getTime() - reference.getTime()) / 86_400_000);
+    if (daysUntil > withinDays) return;
+    items.push({ ...item, expiresAt: date.toISOString(), daysUntil, level: expiryLevel(daysUntil) });
+  };
+
+  for (const m of await db.listMotoristas(orgId)) {
     if (!m.validade) continue;
     const date = parseDate(m.validade);
     if (!date) continue;
-    const daysUntil = Math.floor((date.getTime() - reference.getTime()) / 86_400_000);
-    if (daysUntil > withinDays) continue;
-    items.push({
-      kind: "motorista",
-      id: m.id,
-      nome: m.nome,
-      documento: m.documento,
-      validade: m.validade,
-      expiresAt: date.toISOString(),
-      daysUntil,
-      level: expiryLevel(daysUntil),
-    });
+    consider({ kind: "motorista", id: m.id, nome: m.nome, documento: m.documento, validade: m.validade }, date);
   }
+
+  for (const d of await db.listFleetDocuments(orgId)) {
+    const date = parseDate(d.validUntil);
+    if (!date) continue;
+    consider({ kind: "documento", id: d.id, nome: d.title, documento: d.kind, validade: d.validUntil }, date);
+  }
+
   return items.sort((a, b) => a.daysUntil - b.daysUntil);
 }
 

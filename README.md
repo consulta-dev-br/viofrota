@@ -4,6 +4,31 @@ SaaS **open source** de validação de documentos brasileiros via QR Code VIO �
 
 Construído sobre a API do [consulta.dev.br](https://consulta.dev.br), na mesma pegada da plataforma: **Next.js + login passwordless (OTP por e-mail) + Docker**.
 
+## Gestão ativa de frotas (especificação incorporada)
+
+A partir da especificação `SaaS_Gestao_Frotas` (PRD, arquitetura, catálogo de
+**120 automações**, backlog, 58 ferramentas MCP e 407 casos de teste em
+[`docs/frotas/`](docs/frotas/)), o viofrota evoluiu de validador de documentos
+para **gestão ativa de frotas** multi-tenant:
+
+- **Frota**: veículos (cadastro manual ou via CRLV, placa única por org,
+  tanque/hodômetro/filial/centro de custo), **abastecimentos** com ciclo
+  cheio/parcial, preço efetivo e idempotência por `externalId`
+- **Financeiro**: despesas em centavos por competência, rateio exato, fluxo de status
+- **Manutenção**: planos por km/data (primeiro limite), OS com estados
+- **Documentos** da frota alimentando os alertas de vencimento junto da CNH
+- **Ocorrências**: central com severidade, transições válidas e resolução por evidência
+- **Reservas**: conflito por sobreposição (encostar não conflita), aprovação
+- **Automações**: motor tipado (A001 consumo, A002 tanque, documentos) com
+  **preview dry-run, aprovação por token de uso único, execução deduplicada**
+  e log de runs; matemática de frota portada da simulação de referência (S01–S16)
+- **Relatório de frota**: custo/km, gasto, ocorrências, manutenções devidas
+- MCP ganha `fleet_summary`, `list_vehicles`, `record_fuel_entry` e ocorrências
+
+Fora do escopo atual (bloqueados por integração/dados, declarados no backlog):
+telemetria GPS/hardware, WhatsApp real, billing por gateway, pneus/estoque
+completos e as demais regras do catálogo sem executor — nenhuma é vendida como pronta.
+
 ## Multi-tenant, API para clientes e agentes (MCP/A2UI)
 
 - **Organizações com múltiplos membros** (admin/operator/viewer): todos os

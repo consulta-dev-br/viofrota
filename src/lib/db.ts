@@ -97,6 +97,14 @@ interface StoredVeiculo {
   orgId: string;
   userId: string;
   placa: string;
+  /** Gestão de frota (RF02): status operacional, tanque, medição, filial/centro de custo. */
+  status?: string;
+  tankCapacityL?: number | null;
+  odometerKm?: number;
+  fuelType?: string;
+  branch?: string;
+  costCenter?: string;
+  motoristaId?: string;
   renavam: string;
   chassi?: string;
   marcaModelo: string;
@@ -175,6 +183,144 @@ interface StoredWebhookDelivery {
   createdAt: string;
 }
 
+interface StoredFuelEntry {
+  id: string;
+  orgId: string;
+  userId: string;
+  vehicleId: string;
+  driverId?: string;
+  station?: string;
+  fuelType: string;
+  liters: number;
+  totalCents: number;
+  fullTank: boolean;
+  odometerKm: number;
+  occurredAt: string;
+  externalId?: string;
+  source: string;
+  createdAt: string;
+}
+
+interface StoredExpense {
+  id: string;
+  orgId: string;
+  userId: string;
+  category: string;
+  description: string;
+  amountCents: number;
+  supplier?: string;
+  vehicleId?: string;
+  costCenter?: string;
+  competence: string;
+  status: string;
+  allocationsCents?: number[];
+  externalId?: string;
+  createdAt: string;
+}
+
+interface StoredFleetDocument {
+  id: string;
+  orgId: string;
+  userId: string;
+  kind: string;
+  title: string;
+  holderType: "vehicle" | "driver";
+  holderId: string;
+  validUntil: string;
+  responsible?: string;
+  createdAt: string;
+}
+
+interface StoredMaintenancePlan {
+  id: string;
+  orgId: string;
+  userId: string;
+  vehicleId: string;
+  name: string;
+  intervalKm?: number | null;
+  intervalDays?: number | null;
+  lastServiceKm?: number | null;
+  lastServiceAt?: string | null;
+  createdAt: string;
+}
+
+interface StoredWorkOrder {
+  id: string;
+  orgId: string;
+  userId: string;
+  vehicleId: string;
+  planId?: string;
+  title: string;
+  status: string;
+  budgetCents?: number | null;
+  odometerKm?: number | null;
+  openedAt: string;
+  closedAt?: string | null;
+  createdAt: string;
+}
+
+interface StoredOccurrence {
+  id: string;
+  orgId: string;
+  userId: string;
+  title: string;
+  description?: string;
+  category: string;
+  severity: string;
+  status: string;
+  vehicleId?: string;
+  assigneeUserId?: string;
+  dueAt?: string;
+  dedupKey?: string;
+  evidence?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface StoredReservation {
+  id: string;
+  orgId: string;
+  userId: string;
+  vehicleId: string;
+  purpose?: string;
+  startAt: string;
+  endAt: string;
+  status: string;
+  createdAt: string;
+}
+
+interface StoredAutomation {
+  id: string;
+  orgId: string;
+  userId: string;
+  templateId: string;
+  name: string;
+  status: string;
+  version: number;
+  scopeType: string;
+  scopeVehicleId?: string;
+  conditionsJson: string;
+  actionsJson: string;
+  cooldownHours: number;
+  escalationHours?: number;
+  approvalTokenHash?: string;
+  approvalExpiresAt?: string;
+  approvalParamsHash?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface StoredAutomationRun {
+  id: string;
+  orgId: string;
+  automationId: string;
+  vehicleId?: string;
+  result: string;
+  dryRun: boolean;
+  evidence: string;
+  createdAt: string;
+}
+
 interface DatabaseSchema {
   users: StoredUser[];
   otps: StoredOtp[];
@@ -189,6 +335,15 @@ interface DatabaseSchema {
   orgs: StoredOrg[];
   memberships: StoredMembership[];
   apiKeys: StoredApiKey[];
+  fuelEntries: StoredFuelEntry[];
+  expenses: StoredExpense[];
+  fleetDocuments: StoredFleetDocument[];
+  maintenancePlans: StoredMaintenancePlan[];
+  workOrders: StoredWorkOrder[];
+  occurrences: StoredOccurrence[];
+  reservations: StoredReservation[];
+  automations: StoredAutomation[];
+  automationRuns: StoredAutomationRun[];
 }
 
 const EMPTY: DatabaseSchema = {
@@ -205,6 +360,15 @@ const EMPTY: DatabaseSchema = {
   orgs: [],
   memberships: [],
   apiKeys: [],
+  fuelEntries: [],
+  expenses: [],
+  fleetDocuments: [],
+  maintenancePlans: [],
+  workOrders: [],
+  occurrences: [],
+  reservations: [],
+  automations: [],
+  automationRuns: [],
 };
 
 function dataDir(): string {
@@ -264,6 +428,8 @@ interface StateRow {
 const ROW_COLLECTIONS = [
   "users", "sessions", "otps", "orgs", "memberships", "apiKeys",
   "motoristas", "veiculos", "checkins", "consultas", "webhooks", "webhookDeliveries",
+  "fuelEntries", "expenses", "fleetDocuments", "maintenancePlans", "workOrders",
+  "occurrences", "reservations", "automations", "automationRuns",
 ] as const;
 
 function rowKeyOf(collection: string, record: Record<string, unknown>): string {
@@ -362,7 +528,7 @@ function dec(obj: Record<string, unknown>, key: string): void {
 function deserializeState(serialized: string): DatabaseSchema {
   const parsed = JSON.parse(serialized) as Partial<DatabaseSchema>;
   const merged: DatabaseSchema = { ...structuredClone(EMPTY), ...parsed };
-  for (const key of ["users", "otps", "sessions", "motoristas", "veiculos", "checkins", "consultas", "webhooks", "webhookDeliveries", "orgs", "memberships", "apiKeys"] as const) {
+  for (const key of ["users", "otps", "sessions", "motoristas", "veiculos", "checkins", "consultas", "webhooks", "webhookDeliveries", "orgs", "memberships", "apiKeys", "fuelEntries", "expenses", "fleetDocuments", "maintenancePlans", "workOrders", "occurrences", "reservations", "automations", "automationRuns"] as const) {
     if (!Array.isArray(merged[key])) throw new Error(`Banco inválido: coleção ${key} ausente`);
   }
   if (!merged.rateLimits || typeof merged.rateLimits !== "object" || Array.isArray(merged.rateLimits)) {
@@ -383,6 +549,17 @@ function deserializeState(serialized: string): DatabaseSchema {
   }
   for (const c of merged.consultas) {
     for (const key of Object.keys(c.campos)) c.campos[key] = decryptString(c.campos[key]);
+  }
+  for (const o of merged.occurrences ?? []) {
+    dec(o as unknown as Record<string, unknown>, "title");
+    dec(o as unknown as Record<string, unknown>, "description");
+  }
+  for (const e of merged.expenses ?? []) {
+    dec(e as unknown as Record<string, unknown>, "description");
+    dec(e as unknown as Record<string, unknown>, "supplier");
+  }
+  for (const d of merged.fleetDocuments ?? []) {
+    dec(d as unknown as Record<string, unknown>, "title");
   }
   for (const mem of merged.memberships) {
     dec(mem as unknown as Record<string, unknown>, "email");
@@ -418,6 +595,14 @@ function encryptRecord(collection: string, record: Record<string, unknown>): voi
     enc(record, "url"); enc(record, "secret");
   } else if (collection === "webhookDeliveries") {
     enc(record, "snapshot"); enc(record, "url"); enc(record, "secret");
+  } else if (collection === "expenses") {
+    enc(record, "description"); enc(record, "supplier");
+  } else if (collection === "fleetDocuments") {
+    enc(record, "title");
+  } else if (collection === "occurrences") {
+    enc(record, "title"); enc(record, "description");
+  } else if (collection === "reservations") {
+    enc(record, "purpose");
   }
 }
 
@@ -431,6 +616,10 @@ function decryptRecord(collection: string, record: Record<string, unknown>): voi
     for (const key of Object.keys(campos)) campos[key] = decryptString(campos[key]);
   } else if (collection === "webhooks") { dec(record, "url"); dec(record, "secret"); }
   else if (collection === "webhookDeliveries") { dec(record, "snapshot"); dec(record, "url"); dec(record, "secret"); }
+  else if (collection === "expenses") { dec(record, "description"); dec(record, "supplier"); }
+  else if (collection === "fleetDocuments") { dec(record, "title"); }
+  else if (collection === "occurrences") { dec(record, "title"); dec(record, "description"); }
+  else if (collection === "reservations") { dec(record, "purpose"); }
 }
 
 function flattenState(data: DatabaseSchema): StateRow[] {
@@ -1052,6 +1241,241 @@ export const db = {
     return record;
   },
 
+  // ── Frota: veículos (registro manual + ficha) ───────
+  async getVeiculo(orgId: string, id: string): Promise<StoredVeiculo | null> {
+    return (await loadDB()).veiculos.find((v) => v.id === id && v.orgId === orgId) ?? null;
+  },
+
+  async findVeiculoByPlaca(orgId: string, placa: string): Promise<StoredVeiculo | null> {
+    const wanted = placa.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+    return (
+      (await loadDB()).veiculos.find(
+        (v) => v.orgId === orgId && v.placa.replace(/[^A-Za-z0-9]/g, "").toUpperCase() === wanted,
+      ) ?? null
+    );
+  },
+
+  async updateVeiculo(
+    orgId: string,
+    id: string,
+    patch: Partial<Omit<StoredVeiculo, "id" | "orgId" | "createdAt">>,
+  ): Promise<StoredVeiculo | null> {
+    const data = await loadDB();
+    const target = data.veiculos.find((v) => v.id === id && v.orgId === orgId);
+    if (!target) return null;
+    Object.assign(target, patch);
+    await saveDB(data);
+    return target;
+  },
+
+  // ── Abastecimento ────────────────────────────────────
+  async listFuelEntries(orgId: string, vehicleId?: string): Promise<StoredFuelEntry[]> {
+    return (await loadDB())
+      .fuelEntries.filter((f) => f.orgId === orgId && (!vehicleId || f.vehicleId === vehicleId))
+      .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+  },
+
+  async saveFuelEntry(entry: Omit<StoredFuelEntry, "id" | "createdAt">): Promise<StoredFuelEntry> {
+    const data = await loadDB();
+    const record: StoredFuelEntry = { ...entry, id: randomId("fuel"), createdAt: new Date().toISOString() };
+    data.fuelEntries.push(record);
+    await saveDB(data);
+    return record;
+  },
+
+  async findFuelEntryByExternalId(orgId: string, externalId: string): Promise<StoredFuelEntry | null> {
+    return (await loadDB()).fuelEntries.find((f) => f.orgId === orgId && f.externalId === externalId) ?? null;
+  },
+
+  // ── Financeiro: despesas ─────────────────────────────
+  async listExpenses(orgId: string): Promise<StoredExpense[]> {
+    return (await loadDB())
+      .expenses.filter((e) => e.orgId === orgId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  },
+
+  async saveExpense(expense: Omit<StoredExpense, "id" | "createdAt">): Promise<StoredExpense> {
+    const data = await loadDB();
+    const record: StoredExpense = { ...expense, id: randomId("exp"), createdAt: new Date().toISOString() };
+    data.expenses.push(record);
+    await saveDB(data);
+    return record;
+  },
+
+  async updateExpenseStatus(orgId: string, id: string, status: string): Promise<StoredExpense | null> {
+    const data = await loadDB();
+    const target = data.expenses.find((e) => e.id === id && e.orgId === orgId);
+    if (!target) return null;
+    target.status = status;
+    await saveDB(data);
+    return target;
+  },
+
+  // ── Documentos da frota ──────────────────────────────
+  async listFleetDocuments(orgId: string): Promise<StoredFleetDocument[]> {
+    return (await loadDB())
+      .fleetDocuments.filter((d) => d.orgId === orgId)
+      .sort((a, b) => a.validUntil.localeCompare(b.validUntil));
+  },
+
+  async saveFleetDocument(doc: Omit<StoredFleetDocument, "id" | "createdAt">): Promise<StoredFleetDocument> {
+    const data = await loadDB();
+    const record: StoredFleetDocument = { ...doc, id: randomId("docf"), createdAt: new Date().toISOString() };
+    data.fleetDocuments.push(record);
+    await saveDB(data);
+    return record;
+  },
+
+  async deleteFleetDocument(orgId: string, id: string): Promise<boolean> {
+    const data = await loadDB();
+    const before = data.fleetDocuments.length;
+    data.fleetDocuments = data.fleetDocuments.filter((d) => !(d.id === id && d.orgId === orgId));
+    await saveDB(data);
+    return data.fleetDocuments.length < before;
+  },
+
+  // ── Manutenção: planos e OS ──────────────────────────
+  async listMaintenancePlans(orgId: string): Promise<StoredMaintenancePlan[]> {
+    return (await loadDB()).maintenancePlans.filter((p) => p.orgId === orgId);
+  },
+
+  async saveMaintenancePlan(plan: Omit<StoredMaintenancePlan, "id" | "createdAt">): Promise<StoredMaintenancePlan> {
+    const data = await loadDB();
+    const record: StoredMaintenancePlan = { ...plan, id: randomId("plan"), createdAt: new Date().toISOString() };
+    data.maintenancePlans.push(record);
+    await saveDB(data);
+    return record;
+  },
+
+  async listWorkOrders(orgId: string): Promise<StoredWorkOrder[]> {
+    return (await loadDB())
+      .workOrders.filter((w) => w.orgId === orgId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  },
+
+  async saveWorkOrder(wo: Omit<StoredWorkOrder, "id" | "createdAt">): Promise<StoredWorkOrder> {
+    const data = await loadDB();
+    const record: StoredWorkOrder = { ...wo, id: randomId("os"), createdAt: new Date().toISOString() };
+    data.workOrders.push(record);
+    await saveDB(data);
+    return record;
+  },
+
+  async updateWorkOrder(
+    orgId: string,
+    id: string,
+    patch: Partial<Pick<StoredWorkOrder, "status" | "budgetCents" | "closedAt" | "title" | "odometerKm">>,
+  ): Promise<StoredWorkOrder | null> {
+    const data = await loadDB();
+    const target = data.workOrders.find((w) => w.id === id && w.orgId === orgId);
+    if (!target) return null;
+    Object.assign(target, patch);
+    await saveDB(data);
+    return target;
+  },
+
+  // ── Central de ocorrências ───────────────────────────
+  async listOccurrences(orgId: string): Promise<StoredOccurrence[]> {
+    return (await loadDB())
+      .occurrences.filter((o) => o.orgId === orgId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  },
+
+  async saveOccurrence(occ: Omit<StoredOccurrence, "id" | "createdAt" | "updatedAt">): Promise<StoredOccurrence> {
+    const data = await loadDB();
+    const now = new Date().toISOString();
+    const record: StoredOccurrence = { ...occ, id: randomId("occ"), createdAt: now, updatedAt: now };
+    data.occurrences.push(record);
+    await saveDB(data);
+    return record;
+  },
+
+  async updateOccurrence(
+    orgId: string,
+    id: string,
+    patch: Partial<Pick<StoredOccurrence, "status" | "assigneeUserId" | "dueAt" | "evidence" | "severity">>,
+  ): Promise<StoredOccurrence | null> {
+    const data = await loadDB();
+    const target = data.occurrences.find((o) => o.id === id && o.orgId === orgId);
+    if (!target) return null;
+    Object.assign(target, patch, { updatedAt: new Date().toISOString() });
+    await saveDB(data);
+    return target;
+  },
+
+  // ── Reservas ─────────────────────────────────────────
+  async listReservations(orgId: string): Promise<StoredReservation[]> {
+    return (await loadDB())
+      .reservations.filter((r) => r.orgId === orgId)
+      .sort((a, b) => a.startAt.localeCompare(b.startAt));
+  },
+
+  async saveReservation(res: Omit<StoredReservation, "id" | "createdAt">): Promise<StoredReservation> {
+    const data = await loadDB();
+    const record: StoredReservation = { ...res, id: randomId("res"), createdAt: new Date().toISOString() };
+    data.reservations.push(record);
+    await saveDB(data);
+    return record;
+  },
+
+  async updateReservationStatus(orgId: string, id: string, status: string): Promise<StoredReservation | null> {
+    const data = await loadDB();
+    const target = data.reservations.find((r) => r.id === id && r.orgId === orgId);
+    if (!target) return null;
+    target.status = status;
+    await saveDB(data);
+    return target;
+  },
+
+  // ── Automações e execuções ───────────────────────────
+  async listAutomations(orgId: string): Promise<StoredAutomation[]> {
+    return (await loadDB())
+      .automations.filter((a) => a.orgId === orgId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  },
+
+  async getAutomation(orgId: string, id: string): Promise<StoredAutomation | null> {
+    return (await loadDB()).automations.find((a) => a.id === id && a.orgId === orgId) ?? null;
+  },
+
+  async saveAutomation(auto: Omit<StoredAutomation, "id" | "createdAt" | "updatedAt">): Promise<StoredAutomation> {
+    const data = await loadDB();
+    const now = new Date().toISOString();
+    const record: StoredAutomation = { ...auto, id: randomId("auto"), createdAt: now, updatedAt: now };
+    data.automations.push(record);
+    await saveDB(data);
+    return record;
+  },
+
+  async updateAutomation(
+    orgId: string,
+    id: string,
+    patch: Partial<Omit<StoredAutomation, "id" | "orgId" | "createdAt">>,
+  ): Promise<StoredAutomation | null> {
+    const data = await loadDB();
+    const target = data.automations.find((a) => a.id === id && a.orgId === orgId);
+    if (!target) return null;
+    Object.assign(target, patch, { updatedAt: new Date().toISOString() });
+    await saveDB(data);
+    return target;
+  },
+
+  async saveAutomationRun(run: Omit<StoredAutomationRun, "id" | "createdAt">): Promise<StoredAutomationRun> {
+    const data = await loadDB();
+    const record: StoredAutomationRun = { ...run, id: randomId("run"), createdAt: new Date().toISOString() };
+    data.automationRuns.push(record);
+    if (data.automationRuns.length > 2000) data.automationRuns = data.automationRuns.slice(-2000);
+    await saveDB(data);
+    return record;
+  },
+
+  async listAutomationRuns(orgId: string, automationId?: string, limit = 30): Promise<StoredAutomationRun[]> {
+    return (await loadDB())
+      .automationRuns.filter((r) => r.orgId === orgId && (!automationId || r.automationId === automationId))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, limit);
+  },
+
   // ── Webhooks de saída — escopo: organização ────────
   async listWebhooks(orgId: string): Promise<StoredWebhook[]> {
     return (await loadDB())
@@ -1148,4 +1572,13 @@ export type {
   StoredMembership,
   StoredApiKey,
   OrgRole,
+  StoredFuelEntry,
+  StoredExpense,
+  StoredFleetDocument,
+  StoredMaintenancePlan,
+  StoredWorkOrder,
+  StoredOccurrence,
+  StoredReservation,
+  StoredAutomation,
+  StoredAutomationRun,
 };

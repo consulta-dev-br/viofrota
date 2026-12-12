@@ -22,6 +22,26 @@ const CARDS = [
     description: "Histórico completo de todas as leituras — campos, foto do documento, sucesso ou falha.",
   },
   {
+    href: "/dashboard/frota",
+    title: "Frota e abastecimento",
+    description: "Veículos, abastecimentos e custo/km da organização.",
+  },
+  {
+    href: "/dashboard/operacoes",
+    title: "Operações",
+    description: "Ocorrências, reservas e ordens de serviço com fluxo completo.",
+  },
+  {
+    href: "/dashboard/financeiro",
+    title: "Financeiro",
+    description: "Despesas em centavos por competência, com rateio exato.",
+  },
+  {
+    href: "/dashboard/automacoes",
+    title: "Automações",
+    description: "Regras com preview, aprovação por token e execução deduplicada.",
+  },
+  {
     href: "/dashboard/vencimentos",
     title: "Vencimentos",
     description: "CNH/CIN a vencer ou vencidos na janela escolhida, com resumo por e-mail.",

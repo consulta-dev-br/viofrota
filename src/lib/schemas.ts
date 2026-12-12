@@ -69,11 +69,138 @@ export const API_KEY_SCOPES = [
   "consultas:read",
   "webhooks:manage",
   "mcp:tools",
+  "frota:read",
+  "frota:write",
+  "financeiro:manage",
+  "automacoes:manage",
+  "ocorrencias:manage",
+  "operacoes:manage",
 ] as const;
 
 export const createApiKeySchema = z.object({
   name: z.string().trim().min(1).max(80),
   scopes: z.array(z.enum(API_KEY_SCOPES)).min(1).max(API_KEY_SCOPES.length),
+});
+
+export const createVehicleSchema = z.object({
+  placa: z.string().trim().min(5).max(10),
+  renavam: z.string().trim().min(1).max(20),
+  chassi: z.string().trim().max(30).optional(),
+  marcaModelo: z.string().trim().min(1).max(80),
+  anoFabricacao: z.string().trim().max(20).optional(),
+  cor: z.string().trim().max(30).optional(),
+  proprietario: z.string().trim().min(1).max(120),
+  tankCapacityL: z.number().positive().max(2000).nullable().optional(),
+  odometerKm: z.number().int().min(0).max(9_999_999).optional(),
+  fuelType: z.string().trim().max(30).optional(),
+  branch: z.string().trim().max(60).optional(),
+  costCenter: z.string().trim().max(60).optional(),
+});
+
+export const updateVehicleSchema = createVehicleSchema.partial().extend({
+  id: z.string().min(1),
+  status: z.enum(["available", "reserved", "in_operation", "maintenance", "blocked", "inactive"]).optional(),
+});
+
+export const fuelEntrySchema = z.object({
+  vehicleId: z.string().min(1),
+  driverId: z.string().max(64).optional(),
+  station: z.string().trim().max(80).optional(),
+  fuelType: z.string().trim().max(30).optional(),
+  liters: z.number().positive().max(5000),
+  totalCents: z.number().int().positive().max(10_000_000_00),
+  fullTank: z.boolean(),
+  odometerKm: z.number().int().min(0).max(9_999_999),
+  occurredAt: z.string().datetime().optional(),
+  externalId: z.string().trim().max(120).optional(),
+});
+
+export const expenseSchema = z.object({
+  category: z.string().trim().min(1).max(60),
+  description: z.string().trim().min(1).max(280),
+  amountCents: z.number().int().positive().max(100_000_000),
+  supplier: z.string().trim().max(120).optional(),
+  vehicleId: z.string().max(64).optional(),
+  costCenter: z.string().trim().max(60).optional(),
+  competence: z.string().regex(/^\d{4}-\d{2}$/, "Competência YYYY-MM"),
+  splitParts: z.number().int().min(1).max(24).optional(),
+  externalId: z.string().trim().max(120).optional(),
+});
+
+export const fleetDocumentSchema = z.object({
+  kind: z.string().trim().min(1).max(40),
+  title: z.string().trim().min(1).max(120),
+  holderType: z.enum(["vehicle", "driver"]),
+  holderId: z.string().min(1),
+  validUntil: z.string().min(8).max(20),
+  responsible: z.string().trim().max(80).optional(),
+});
+
+export const maintenancePlanSchema = z.object({
+  vehicleId: z.string().min(1),
+  name: z.string().trim().min(1).max(80),
+  intervalKm: z.number().int().positive().nullable().optional(),
+  intervalDays: z.number().int().positive().nullable().optional(),
+  lastServiceKm: z.number().int().min(0).nullable().optional(),
+  lastServiceAt: z.string().max(20).nullable().optional(),
+});
+
+export const workOrderSchema = z.object({
+  vehicleId: z.string().min(1),
+  planId: z.string().max(64).optional(),
+  title: z.string().trim().min(1).max(120),
+  budgetCents: z.number().int().min(0).nullable().optional(),
+  odometerKm: z.number().int().min(0).nullable().optional(),
+});
+
+export const occurrenceSchema = z.object({
+  title: z.string().trim().min(1).max(160),
+  description: z.string().trim().max(2000).optional(),
+  category: z.string().trim().min(1).max(60),
+  severity: z.enum(["low", "medium", "high", "critical"]).default("medium"),
+  vehicleId: z.string().max(64).optional(),
+  assigneeUserId: z.string().max(64).optional(),
+  dueAt: z.string().datetime().optional(),
+});
+
+export const occurrencePatchSchema = z.object({
+  id: z.string().min(1),
+  status: z.enum(["open", "in_progress", "waiting_evidence", "resolved", "reopened", "discarded"]).optional(),
+  assigneeUserId: z.string().max(64).optional(),
+  dueAt: z.string().datetime().optional(),
+  evidence: z.string().trim().max(2000).optional(),
+  severity: z.enum(["low", "medium", "high", "critical"]).optional(),
+});
+
+export const reservationSchema = z.object({
+  vehicleId: z.string().min(1),
+  purpose: z.string().trim().max(200).optional(),
+  startAt: z.string().datetime(),
+  endAt: z.string().datetime(),
+});
+
+export const reservationPatchSchema = z.object({
+  id: z.string().min(1),
+  status: z.enum(["requested", "approved", "rejected", "cancelled", "completed"]),
+});
+
+export const createAutomationSchema = z.object({
+  templateId: z.string().regex(/^A\d{3}$/),
+  name: z.string().trim().min(1).max(120).optional(),
+  scopeVehicleId: z.string().max(64).optional(),
+  cooldownHours: z.number().int().min(1).max(720).default(24),
+  escalationHours: z.number().int().min(1).max(720).optional(),
+  conditions: z
+    .array(z.object({ metric: z.string().min(1), operator: z.enum(["gt", "gte", "lt", "lte", "eq"]), value: z.number() }))
+    .min(1)
+    .max(20)
+    .optional(),
+});
+
+export const automationActionSchema = z.object({
+  id: z.string().min(1),
+  action: z.enum(["preview", "request_approval", "activate", "pause", "run"]),
+  token: z.string().max(256).optional(),
 });
 
 export const checkinSchema = z.object({

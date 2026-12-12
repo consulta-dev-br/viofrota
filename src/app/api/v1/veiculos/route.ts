@@ -75,6 +75,13 @@ export async function POST(request: Request) {
       );
     }
 
+    if (validation.placa && (await db.findVeiculoByPlaca(user.orgId, validation.placa))) {
+      return apiResponse(
+        { success: false, code: "PLATE_CONFLICT", error: "Já existe veículo com esta placa nesta organização" },
+        { status: 409 },
+      );
+    }
+
     const record = await db.saveVeiculo({
       orgId: user.orgId,
       userId: user.id,
@@ -86,6 +93,8 @@ export async function POST(request: Request) {
       cor: validation.cor || undefined,
       proprietario: validation.proprietario!,
       placaConfere: validation.placaConfere,
+      status: "available",
+      tankCapacityL: null,
       payloadHash,
       templateName: result.metadata?.template_name,
     });
