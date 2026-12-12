@@ -75,6 +75,11 @@ export const API_KEY_SCOPES = [
   "automacoes:manage",
   "ocorrencias:manage",
   "operacoes:manage",
+  "pneus:manage",
+  "estoque:manage",
+  "multas:manage",
+  "telemetria:write",
+  "billing:manage",
 ] as const;
 
 export const createApiKeySchema = z.object({
@@ -204,6 +209,98 @@ export const automationActionSchema = z.object({
   id: z.string().min(1),
   action: z.enum(["preview", "request_approval", "activate", "pause", "run"]),
   token: z.string().max(256).optional(),
+});
+
+export const tireSchema = z.object({
+  vehicleId: z.string().max(64).optional(),
+  serial: z.string().trim().min(1).max(60),
+  brand: z.string().trim().max(60).optional(),
+  size: z.string().trim().max(30).optional(),
+  position: z.string().trim().max(30).optional(),
+  status: z.enum(["mounted", "spare", "workshop", "scrapped"]).default("spare"),
+  mountedAtKm: z.number().int().min(0).nullable().optional(),
+  treadDepthMm: z.number().min(0).max(30).nullable().optional(),
+  pressurePsi: z.number().min(0).max(300).nullable().optional(),
+  recapCount: z.number().int().min(0).max(20).optional(),
+  costCents: z.number().int().min(0).nullable().optional(),
+});
+
+export const tireMovementSchema = z.object({
+  tireId: z.string().min(1),
+  vehicleId: z.string().max(64).optional(),
+  type: z.enum(["mount", "unmount", "rotate", "inspect", "recap", "scrap"]),
+  odometerKm: z.number().int().min(0).nullable().optional(),
+  treadDepthMm: z.number().min(0).max(30).nullable().optional(),
+  pressurePsi: z.number().min(0).max(300).nullable().optional(),
+  reason: z.string().trim().max(200).optional(),
+  occurredAt: z.string().datetime().optional(),
+});
+
+export const inventoryItemSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  sku: z.string().trim().min(1).max(60),
+  initialQuantity: z.number().int().min(0).optional(),
+  minQuantity: z.number().int().min(0).optional(),
+  unitCostCents: z.number().int().min(0).optional(),
+  location: z.string().trim().max(60).optional(),
+});
+
+export const stockMovementSchema = z.object({
+  itemId: z.string().min(1),
+  type: z.enum(["in", "out", "adjust"]),
+  quantity: z.number().int().min(1).max(1_000_000),
+  reason: z.string().trim().max(200).optional(),
+  workOrderId: z.string().max(64).optional(),
+});
+
+export const violationSchema = z.object({
+  vehicleId: z.string().min(1),
+  driverId: z.string().max(64).optional(),
+  authority: z.string().trim().min(1).max(80),
+  occurredAt: z.string().datetime(),
+  location: z.string().trim().max(200).optional(),
+  amountCents: z.number().int().min(0),
+  deadlineIndication: z.string().max(20).optional(),
+  deadlineAppeal: z.string().max(20).optional(),
+  deadlinePayment: z.string().max(20).optional(),
+  externalId: z.string().trim().max(120).optional(),
+});
+
+export const incidentSchema = z.object({
+  vehicleId: z.string().min(1),
+  occurredAt: z.string().datetime(),
+  description: z.string().trim().min(1).max(2000),
+  kind: z.enum(["accident", "theft", "fire", "other"]),
+  insurer: z.string().trim().max(80).optional(),
+  franchiseCents: z.number().int().min(0).nullable().optional(),
+  unavailableUntil: z.string().max(30).optional(),
+});
+
+export const tripSchema = z.object({
+  vehicleId: z.string().min(1),
+  driverId: z.string().max(64).optional(),
+  origin: z.string().trim().min(1).max(160),
+  destination: z.string().trim().min(1).max(160),
+  purpose: z.string().trim().max(200).optional(),
+  costCenter: z.string().trim().max(60).optional(),
+  startedAt: z.string().datetime(),
+  kmStart: z.number().int().min(0),
+});
+
+export const checklistSchema = z.object({
+  vehicleId: z.string().min(1),
+  templateName: z.string().trim().min(1).max(80),
+  version: z.number().int().min(1).default(1),
+  answers: z
+    .array(
+      z.object({
+        label: z.string().min(1).max(120),
+        result: z.enum(["ok", "fail", "na"]),
+        critical: z.boolean().optional(),
+      }),
+    )
+    .min(1)
+    .max(100),
 });
 
 export const checkinSchema = z.object({

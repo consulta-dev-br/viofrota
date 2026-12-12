@@ -30,6 +30,11 @@ const ALL_SCOPES = [
   "automacoes:manage",
   "ocorrencias:manage",
   "operacoes:manage",
+  "pneus:manage",
+  "estoque:manage",
+  "multas:manage",
+  "telemetria:write",
+  "billing:manage",
 ];
 
 export default function ApiKeysPage() {

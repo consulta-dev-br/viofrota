@@ -58,6 +58,18 @@ export const AUTOMATION_TEMPLATES: AutomationTemplate[] = [
   { templateId: "A117", name: "Resumo diário", category: "Inteligência gerencial", description: "Slot diário com dados consolidados disponíveis.", severity: "low", entity: "org", defaultConditions: [C("vehicles_count", "gte", 1)] },
   { templateId: "A118", name: "Análise semanal", category: "Inteligência gerencial", description: "Slot semanal com janela completa (tem veículos cadastrados).", severity: "low", entity: "org", defaultConditions: [C("vehicles_count", "gte", 1)] },
   { templateId: "A119", name: "Fechamento mensal", category: "Inteligência gerencial", description: "Primeiro dia do mês com período anterior disponível.", severity: "medium", entity: "org", defaultConditions: [C("vehicles_count", "gte", 1)] },
+  { templateId: "A031", name: "Sulco do pneu baixo", category: "Pneus", description: "Menor sulco entre pneus montados ≤ limite da condição (mm).", severity: "high", entity: "vehicle", defaultConditions: [C("min_tread_depth_mm", "lte", 2.5)] },
+  { templateId: "A033", name: "Rodízio próximo", category: "Pneus", description: "≥4.500 km desde a montagem (intervalo 5.000 km).", severity: "low", entity: "vehicle", defaultConditions: [C("km_since_tire_mount", "gte", 4500)] },
+  { templateId: "A036", name: "Inspeção de pneu vencida", category: "Pneus", description: "Última inspeção há mais de 30 dias.", severity: "medium", entity: "vehicle", defaultConditions: [C("days_since_tire_inspection", "gt", 30)] },
+  { templateId: "A039", name: "Estoque abaixo do mínimo", category: "Pneus", description: "Itens de estoque abaixo do mínimo configurado.", severity: "medium", entity: "org", defaultConditions: [C("stock_low_count", "gte", 1)] },
+  { templateId: "A040", name: "Remoção de pneu sem motivo", category: "Pneus", description: "Movimento de remoção sem motivo registrado.", severity: "low", entity: "vehicle", defaultConditions: [C("tire_removal_without_reason", "gte", 1)] },
+  { templateId: "A056", name: "Infrações recorrentes do motorista", category: "Motoristas", description: "≥3 infrações confirmadas em 90 dias.", severity: "high", entity: "driver", defaultConditions: [C("infractions_90d", "gte", 3)] },
+  { templateId: "A065", name: "Retirada próxima", category: "Utilização", description: "Reserva aprovada/solicitada começando em ≤60 min.", severity: "low", entity: "vehicle", defaultConditions: [C("minutes_until_next_reservation", "lte", 60), C("minutes_until_next_reservation", "gte", 0)] },
+  { templateId: "A067", name: "Devolução atrasada", category: "Utilização", description: "Reserva aprovada com fim previsto no passado.", severity: "medium", entity: "vehicle", defaultConditions: [C("overdue_reservations", "gte", 1)] },
+  { templateId: "A075", name: "Item crítico falhou no checklist", category: "Checklist", description: "Último checklist do veículo com falha crítica.", severity: "critical", entity: "vehicle", defaultConditions: [C("latest_checklist_critical_failures", "gte", 1)] },
+  { templateId: "A097", name: "Indicação de condutor próxima", category: "Multas e sinistros", description: "Prazo de indicação vencendo em ≤7 dias.", severity: "high", entity: "org", defaultConditions: [C("violations_indication_due_7d", "gte", 1)] },
+  { templateId: "A098", name: "Recurso de multa próximo", category: "Multas e sinistros", description: "Prazo de recurso vencendo em ≤7 dias e em análise.", severity: "medium", entity: "org", defaultConditions: [C("violations_appeal_due_7d", "gte", 1)] },
+  { templateId: "A099", name: "Pagamento de multa próximo", category: "Multas e sinistros", description: "Prazo de pagamento vencendo em ≤7 dias e não pago.", severity: "high", entity: "org", defaultConditions: [C("violations_payment_due_7d", "gte", 1)] },
 ];
 
 export class AutomationError extends Error {
@@ -245,7 +257,34 @@ async function vehicleMetrics(
   metrics.expense_without_cost_center = expenses.filter((e) => !e.costCenter).length;
   metrics.max_expense_cents = expenses.length ? Math.max(...expenses.map((e) => e.amountCents)) : null;
 
+  // Pneus (A031/A033/A036/A040)
+  const tires = (await db.listTires(orgId)).filter((x) => x.vehicleId === vehicle.id && x.status === "mounted");
+  const treadValues = tires.map((x) => x.treadDepthMm).filter((v): v is number => v != null);
+  metrics.min_tread_depth_mm = treadValues.length ? Math.min(...treadValues) : null;
+  const mountKms = tires.map((x) => x.mountedAtKm).filter((v): v is number => v != null);
+  metrics.km_since_tire_mount = mountKms.length ? (vehicle.odometerKm ?? 0) - Math.min(...mountKms) : null;
+  const tireMovements = (await db.listTireMovements(orgId)).filter((m) => m.vehicleId === vehicle.id || tireIdsForVehicle(tires, m));
+  const inspections = tireMovements.filter((m) => m.type === "inspect");
+  metrics.days_since_tire_inspection = inspections.length
+    ? daysBetween(new Date(Math.max(...inspections.map((m) => new Date(m.occurredAt).getTime()))), new Date(now))
+    : null;
+  metrics.tire_removal_without_reason = tireMovements.filter((m) => m.type === "unmount" && !m.reason?.trim()).length;
+
+  // Reservas (A065/A067)
+  const reservations = (await db.listReservations(orgId)).filter((r) => r.vehicleId === vehicle.id && ["requested", "approved"].includes(r.status));
+  const upcoming = reservations.map((r) => Math.floor((new Date(r.startAt).getTime() - now) / 60_000)).filter((m) => m >= 0);
+  metrics.minutes_until_next_reservation = upcoming.length ? Math.min(...upcoming) : null;
+  metrics.overdue_reservations = reservations.filter((r) => r.status === "approved" && new Date(r.endAt).getTime() < now).length;
+
+  // Checklist (A075)
+  const checklists = (await db.listChecklists(orgId)).filter((c) => c.vehicleId === vehicle.id);
+  metrics.latest_checklist_critical_failures = checklists.length ? checklists[0].criticalFailures : null;
+
   return metrics;
+}
+
+function tireIdsForVehicle(tires: Array<{ id: string }>, movement: { tireId: string }): boolean {
+  return tires.some((x) => x.id === movement.tireId);
 }
 
 async function orgMetrics(orgId: string): Promise<Record<string, number | null>> {
@@ -257,9 +296,22 @@ async function orgMetrics(orgId: string): Promise<Record<string, number | null>>
   const lastMonth = `${last.getUTCFullYear()}-${String(last.getUTCMonth() + 1).padStart(2, "0")}`;
   const cur = expenses.filter((e) => e.competence === thisMonth).reduce((s, e) => s + e.amountCents, 0);
   const prev = expenses.filter((e) => e.competence === lastMonth).reduce((s, e) => s + e.amountCents, 0);
+  const items = await db.listInventoryItems(orgId);
+  const violations = await db.listViolations(orgId);
+  const dueWithin7 = (iso?: string) => {
+    if (!iso) return false;
+    const d = parseDate(iso);
+    if (!d) return false;
+    const days = daysBetween(new Date(), d);
+    return days >= 0 && days <= 7;
+  };
   return {
     vehicles_count: vehicles.length,
     operational_cost_variation_pct: prev > 0 && cur > 0 ? ((cur / prev) - 1) * 100 : null,
+    stock_low_count: items.filter((i) => i.quantity < i.minQuantity).length,
+    violations_indication_due_7d: violations.filter((v) => v.status === "open" && dueWithin7(v.deadlineIndication)).length,
+    violations_appeal_due_7d: violations.filter((v) => v.status === "appealed" && dueWithin7(v.deadlineAppeal)).length,
+    violations_payment_due_7d: violations.filter((v) => !["paid", "cancelled"].includes(v.status) && dueWithin7(v.deadlinePayment)).length,
   };
 }
 
@@ -317,9 +369,16 @@ export async function runAutomation(
   } else if (entityKind === "driver") {
     for (const driver of await db.listMotoristas(ctx.orgId)) {
       const expiry = driver.validade ? parseDate(driver.validade) : null;
+      const since90 = Date.now() - 90 * 86_400_000;
+      const infractions = (await db.listViolations(ctx.orgId)).filter(
+        (v) => v.driverId === driver.id && v.status !== "cancelled" && new Date(v.occurredAt).getTime() >= since90,
+      ).length;
       entities.push({
         id: driver.id,
-        metrics: { days_until_cnh_expiry: expiry ? daysBetween(new Date(), expiry) : null },
+        metrics: {
+          days_until_cnh_expiry: expiry ? daysBetween(new Date(), expiry) : null,
+          infractions_90d: infractions,
+        },
       });
     }
   } else {

@@ -16,6 +16,8 @@ const NAV = [
   { href: "/dashboard/operacoes", label: "Operações" },
   { href: "/dashboard/financeiro", label: "Financeiro" },
   { href: "/dashboard/automacoes", label: "Automações" },
+  { href: "/dashboard/oficina", label: "Oficina" },
+  { href: "/dashboard/multas", label: "Multas" },
   { href: "/dashboard/vencimentos", label: "Vencimentos" },
   { href: "/dashboard/equipe", label: "Equipe" },
   { href: "/dashboard/api-keys", label: "Chaves API" },

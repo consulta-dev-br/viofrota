@@ -324,6 +324,128 @@ interface StoredAutomationRun {
   createdAt: string;
 }
 
+interface StoredTire {
+  id: string;
+  orgId: string;
+  userId: string;
+  vehicleId?: string;
+  serial: string;
+  brand?: string;
+  size?: string;
+  position?: string;
+  status: string;
+  mountedAtKm?: number | null;
+  treadDepthMm?: number | null;
+  pressurePsi?: number | null;
+  recapCount: number;
+  costCents?: number | null;
+  createdAt: string;
+}
+
+interface StoredTireMovement {
+  id: string;
+  orgId: string;
+  userId: string;
+  tireId: string;
+  vehicleId?: string;
+  type: string;
+  odometerKm?: number | null;
+  treadDepthMm?: number | null;
+  pressurePsi?: number | null;
+  reason?: string;
+  occurredAt: string;
+  createdAt: string;
+}
+
+interface StoredInventoryItem {
+  id: string;
+  orgId: string;
+  userId: string;
+  name: string;
+  sku: string;
+  quantity: number;
+  minQuantity: number;
+  unitCostCents: number;
+  location?: string;
+  createdAt: string;
+}
+
+interface StoredStockMovement {
+  id: string;
+  orgId: string;
+  userId: string;
+  itemId: string;
+  type: string;
+  quantityDelta: number;
+  reason?: string;
+  workOrderId?: string;
+  createdAt: string;
+}
+
+interface StoredViolation {
+  id: string;
+  orgId: string;
+  userId: string;
+  vehicleId: string;
+  driverId?: string;
+  authority: string;
+  occurredAt: string;
+  location?: string;
+  amountCents: number;
+  deadlineIndication?: string;
+  deadlineAppeal?: string;
+  deadlinePayment?: string;
+  status: string;
+  externalId?: string;
+  createdAt: string;
+}
+
+interface StoredIncident {
+  id: string;
+  orgId: string;
+  userId: string;
+  vehicleId: string;
+  occurredAt: string;
+  description: string;
+  kind: string;
+  status: string;
+  insurer?: string;
+  franchiseCents?: number | null;
+  unavailableUntil?: string;
+  createdAt: string;
+}
+
+interface StoredTrip {
+  id: string;
+  orgId: string;
+  userId: string;
+  vehicleId: string;
+  driverId?: string;
+  origin: string;
+  destination: string;
+  purpose?: string;
+  costCenter?: string;
+  startedAt: string;
+  endedAt?: string | null;
+  kmStart: number;
+  kmEnd?: number | null;
+  status: string;
+  createdAt: string;
+}
+
+interface StoredChecklistEntry {
+  id: string;
+  orgId: string;
+  userId: string;
+  vehicleId: string;
+  templateName: string;
+  version: number;
+  answersJson: string;
+  criticalFailures: number;
+  photoFile?: string;
+  createdAt: string;
+}
+
 interface DatabaseSchema {
   users: StoredUser[];
   otps: StoredOtp[];
@@ -347,6 +469,14 @@ interface DatabaseSchema {
   reservations: StoredReservation[];
   automations: StoredAutomation[];
   automationRuns: StoredAutomationRun[];
+  tires: StoredTire[];
+  tireMovements: StoredTireMovement[];
+  inventoryItems: StoredInventoryItem[];
+  stockMovements: StoredStockMovement[];
+  violations: StoredViolation[];
+  incidents: StoredIncident[];
+  trips: StoredTrip[];
+  checklistEntries: StoredChecklistEntry[];
 }
 
 const EMPTY: DatabaseSchema = {
@@ -372,6 +502,14 @@ const EMPTY: DatabaseSchema = {
   reservations: [],
   automations: [],
   automationRuns: [],
+  tires: [],
+  tireMovements: [],
+  inventoryItems: [],
+  stockMovements: [],
+  violations: [],
+  incidents: [],
+  trips: [],
+  checklistEntries: [],
 };
 
 function dataDir(): string {
@@ -433,6 +571,8 @@ const ROW_COLLECTIONS = [
   "motoristas", "veiculos", "checkins", "consultas", "webhooks", "webhookDeliveries",
   "fuelEntries", "expenses", "fleetDocuments", "maintenancePlans", "workOrders",
   "occurrences", "reservations", "automations", "automationRuns",
+  "tires", "tireMovements", "inventoryItems", "stockMovements",
+  "violations", "incidents", "trips", "checklistEntries",
 ] as const;
 
 function rowKeyOf(collection: string, record: Record<string, unknown>): string {
@@ -531,7 +671,7 @@ function dec(obj: Record<string, unknown>, key: string): void {
 function deserializeState(serialized: string): DatabaseSchema {
   const parsed = JSON.parse(serialized) as Partial<DatabaseSchema>;
   const merged: DatabaseSchema = { ...structuredClone(EMPTY), ...parsed };
-  for (const key of ["users", "otps", "sessions", "motoristas", "veiculos", "checkins", "consultas", "webhooks", "webhookDeliveries", "orgs", "memberships", "apiKeys", "fuelEntries", "expenses", "fleetDocuments", "maintenancePlans", "workOrders", "occurrences", "reservations", "automations", "automationRuns"] as const) {
+  for (const key of ["users", "otps", "sessions", "motoristas", "veiculos", "checkins", "consultas", "webhooks", "webhookDeliveries", "orgs", "memberships", "apiKeys", "fuelEntries", "expenses", "fleetDocuments", "maintenancePlans", "workOrders", "occurrences", "reservations", "automations", "automationRuns", "tires", "tireMovements", "inventoryItems", "stockMovements", "violations", "incidents", "trips", "checklistEntries"] as const) {
     if (!Array.isArray(merged[key])) throw new Error(`Banco inválido: coleção ${key} ausente`);
   }
   if (!merged.rateLimits || typeof merged.rateLimits !== "object" || Array.isArray(merged.rateLimits)) {
@@ -563,6 +703,13 @@ function deserializeState(serialized: string): DatabaseSchema {
   }
   for (const d of merged.fleetDocuments ?? []) {
     dec(d as unknown as Record<string, unknown>, "title");
+  }
+  for (const o of merged.incidents ?? []) dec(o as unknown as Record<string, unknown>, "description");
+  for (const v of merged.violations ?? []) dec(v as unknown as Record<string, unknown>, "location");
+  for (const tr of merged.trips ?? []) {
+    dec(tr as unknown as Record<string, unknown>, "origin");
+    dec(tr as unknown as Record<string, unknown>, "destination");
+    dec(tr as unknown as Record<string, unknown>, "purpose");
   }
   for (const mem of merged.memberships) {
     dec(mem as unknown as Record<string, unknown>, "email");
@@ -606,6 +753,12 @@ function encryptRecord(collection: string, record: Record<string, unknown>): voi
     enc(record, "title"); enc(record, "description");
   } else if (collection === "reservations") {
     enc(record, "purpose");
+  } else if (collection === "incidents") {
+    enc(record, "description");
+  } else if (collection === "violations") {
+    enc(record, "location");
+  } else if (collection === "trips") {
+    enc(record, "origin"); enc(record, "destination"); enc(record, "purpose");
   }
 }
 
@@ -623,6 +776,9 @@ function decryptRecord(collection: string, record: Record<string, unknown>): voi
   else if (collection === "fleetDocuments") { dec(record, "title"); }
   else if (collection === "occurrences") { dec(record, "title"); dec(record, "description"); }
   else if (collection === "reservations") { dec(record, "purpose"); }
+  else if (collection === "incidents") { dec(record, "description"); }
+  else if (collection === "violations") { dec(record, "location"); }
+  else if (collection === "trips") { dec(record, "origin"); dec(record, "destination"); dec(record, "purpose"); }
 }
 
 function flattenState(data: DatabaseSchema): StateRow[] {
@@ -1479,6 +1635,175 @@ export const db = {
       .slice(0, limit);
   },
 
+  // ── Pneus ────────────────────────────────────────────
+  async listTires(orgId: string): Promise<StoredTire[]> {
+    return (await loadDB()).tires.filter((x) => x.orgId === orgId);
+  },
+
+  async saveTire(tire: Omit<StoredTire, "id" | "createdAt">): Promise<StoredTire> {
+    const data = await loadDB();
+    const record: StoredTire = { ...tire, id: randomId("tire"), createdAt: new Date().toISOString() };
+    data.tires.push(record);
+    await saveDB(data);
+    return record;
+  },
+
+  async updateTire(orgId: string, id: string, patch: Partial<Omit<StoredTire, "id" | "orgId" | "createdAt">>): Promise<StoredTire | null> {
+    const data = await loadDB();
+    const target = data.tires.find((x) => x.id === id && x.orgId === orgId);
+    if (!target) return null;
+    Object.assign(target, patch);
+    await saveDB(data);
+    return target;
+  },
+
+  async listTireMovements(orgId: string, tireId?: string): Promise<StoredTireMovement[]> {
+    return (await loadDB())
+      .tireMovements.filter((m) => m.orgId === orgId && (!tireId || m.tireId === tireId))
+      .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+  },
+
+  async saveTireMovement(mv: Omit<StoredTireMovement, "id" | "createdAt">): Promise<StoredTireMovement> {
+    const data = await loadDB();
+    const record: StoredTireMovement = { ...mv, id: randomId("tmv"), createdAt: new Date().toISOString() };
+    data.tireMovements.push(record);
+    await saveDB(data);
+    return record;
+  },
+
+  // ── Estoque ──────────────────────────────────────────
+  async listInventoryItems(orgId: string): Promise<StoredInventoryItem[]> {
+    return (await loadDB()).inventoryItems.filter((i) => i.orgId === orgId);
+  },
+
+  async getInventoryItem(orgId: string, id: string): Promise<StoredInventoryItem | null> {
+    return (await loadDB()).inventoryItems.find((i) => i.id === id && i.orgId === orgId) ?? null;
+  },
+
+  async findInventoryBySku(orgId: string, sku: string): Promise<StoredInventoryItem | null> {
+    return (await loadDB()).inventoryItems.find((i) => i.orgId === orgId && i.sku === sku) ?? null;
+  },
+
+  async saveInventoryItem(item: Omit<StoredInventoryItem, "id" | "createdAt">): Promise<StoredInventoryItem> {
+    const data = await loadDB();
+    const record: StoredInventoryItem = { ...item, id: randomId("item"), createdAt: new Date().toISOString() };
+    data.inventoryItems.push(record);
+    await saveDB(data);
+    return record;
+  },
+
+  async adjustInventory(orgId: string, id: string, delta: number): Promise<StoredInventoryItem | null> {
+    const data = await loadDB();
+    const target = data.inventoryItems.find((i) => i.id === id && i.orgId === orgId);
+    if (!target) return null;
+    target.quantity += delta;
+    await saveDB(data);
+    return target;
+  },
+
+  async listStockMovements(orgId: string): Promise<StoredStockMovement[]> {
+    return (await loadDB())
+      .stockMovements.filter((m) => m.orgId === orgId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 100);
+  },
+
+  async saveStockMovement(mv: Omit<StoredStockMovement, "id" | "createdAt">): Promise<StoredStockMovement> {
+    const data = await loadDB();
+    const record: StoredStockMovement = { ...mv, id: randomId("smv"), createdAt: new Date().toISOString() };
+    data.stockMovements.push(record);
+    await saveDB(data);
+    return record;
+  },
+
+  // ── Multas e sinistros ───────────────────────────────
+  async listViolations(orgId: string): Promise<StoredViolation[]> {
+    return (await loadDB())
+      .violations.filter((v) => v.orgId === orgId)
+      .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+  },
+
+  async saveViolation(v: Omit<StoredViolation, "id" | "createdAt">): Promise<StoredViolation> {
+    const data = await loadDB();
+    const record: StoredViolation = { ...v, id: randomId("vio"), createdAt: new Date().toISOString() };
+    data.violations.push(record);
+    await saveDB(data);
+    return record;
+  },
+
+  async updateViolationStatus(orgId: string, id: string, status: string): Promise<StoredViolation | null> {
+    const data = await loadDB();
+    const target = data.violations.find((v) => v.id === id && v.orgId === orgId);
+    if (!target) return null;
+    target.status = status;
+    await saveDB(data);
+    return target;
+  },
+
+  async listIncidents(orgId: string): Promise<StoredIncident[]> {
+    return (await loadDB())
+      .incidents.filter((i) => i.orgId === orgId)
+      .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+  },
+
+  async saveIncident(inc: Omit<StoredIncident, "id" | "createdAt">): Promise<StoredIncident> {
+    const data = await loadDB();
+    const record: StoredIncident = { ...inc, id: randomId("inc"), createdAt: new Date().toISOString() };
+    data.incidents.push(record);
+    await saveDB(data);
+    return record;
+  },
+
+  async updateIncidentStatus(orgId: string, id: string, status: string): Promise<StoredIncident | null> {
+    const data = await loadDB();
+    const target = data.incidents.find((i) => i.id === id && i.orgId === orgId);
+    if (!target) return null;
+    target.status = status;
+    await saveDB(data);
+    return target;
+  },
+
+  // ── Viagens e checklists ─────────────────────────────
+  async listTrips(orgId: string): Promise<StoredTrip[]> {
+    return (await loadDB())
+      .trips.filter((t) => t.orgId === orgId)
+      .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+  },
+
+  async saveTrip(trip: Omit<StoredTrip, "id" | "createdAt">): Promise<StoredTrip> {
+    const data = await loadDB();
+    const record: StoredTrip = { ...trip, id: randomId("trip"), createdAt: new Date().toISOString() };
+    data.trips.push(record);
+    await saveDB(data);
+    return record;
+  },
+
+  async closeTrip(orgId: string, id: string, kmEnd: number, endedAt: string): Promise<StoredTrip | null> {
+    const data = await loadDB();
+    const target = data.trips.find((t) => t.id === id && t.orgId === orgId);
+    if (!target) return null;
+    target.kmEnd = kmEnd;
+    target.endedAt = endedAt;
+    target.status = "closed";
+    await saveDB(data);
+    return target;
+  },
+
+  async listChecklists(orgId: string): Promise<StoredChecklistEntry[]> {
+    return (await loadDB())
+      .checklistEntries.filter((c) => c.orgId === orgId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 100);
+  },
+
+  async saveChecklist(entry: Omit<StoredChecklistEntry, "id" | "createdAt">): Promise<StoredChecklistEntry> {
+    const data = await loadDB();
+    const record: StoredChecklistEntry = { ...entry, id: randomId("chk"), createdAt: new Date().toISOString() };
+    data.checklistEntries.push(record);
+    await saveDB(data);
+    return record;
+  },
+
   // ── Webhooks de saída — escopo: organização ────────
   async listWebhooks(orgId: string): Promise<StoredWebhook[]> {
     return (await loadDB())
@@ -1584,4 +1909,12 @@ export type {
   StoredReservation,
   StoredAutomation,
   StoredAutomationRun,
+  StoredTire,
+  StoredTireMovement,
+  StoredInventoryItem,
+  StoredStockMovement,
+  StoredViolation,
+  StoredIncident,
+  StoredTrip,
+  StoredChecklistEntry,
 };
