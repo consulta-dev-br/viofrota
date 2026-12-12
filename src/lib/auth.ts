@@ -29,10 +29,18 @@ export async function getSessionToken(): Promise<string | null> {
   return cookieStore.get("__Host-vf_session")?.value || cookieStore.get("vf_session")?.value || null;
 }
 
-export async function getCurrentUser(): Promise<{ id: string; email: string; createdAt: string } | null> {
+export async function getCurrentUser(): Promise<{
+  id: string;
+  email: string;
+  createdAt: string;
+  orgId: string;
+  role: import("./db").OrgRole;
+} | null> {
   const token = await getSessionToken();
   if (!token) return null;
-  return db.getUserBySessionToken(token);
+  const ctx = db.getSessionContext(token);
+  if (!ctx) return null;
+  return { id: ctx.user.id, email: ctx.user.email, createdAt: ctx.user.createdAt, orgId: ctx.orgId, role: ctx.role };
 }
 
 export async function revokeCurrentSession(): Promise<void> {

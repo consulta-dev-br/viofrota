@@ -4,24 +4,27 @@ import { validateVeiculo } from "@/lib/rules";
 import { toStringFields } from "@/lib/audit";
 import { apiResponse, errorResponse, readJson } from "@/lib/request-security";
 import { veiculoSchema } from "@/lib/schemas";
-import { requireUser } from "@/lib/require-user";
+import { assertCanWrite, assertScope, requireUser, type ActorContext } from "@/lib/require-user";
 import { sha256 } from "@/lib/security";
 import { dispatchWebhooksForUser } from "@/lib/webhook";
 
 export async function GET(request: Request) {
   try {
     const user = await requireUser(request);
-    return apiResponse({ success: true, veiculos: db.listVeiculos(user.id) });
+    assertScope(user, "veiculos:read");
+    return apiResponse({ success: true, veiculos: db.listVeiculos(user.orgId) });
   } catch (error) {
     return errorResponse(error);
   }
 }
 
 export async function POST(request: Request) {
-  let user: { id: string; email: string; createdAt: string } | null = null;
+  let user: ActorContext | null = null;
   let payloadHash = "";
   try {
     user = await requireUser(request);
+    assertCanWrite(user);
+    assertScope(user, "veiculos:write");
     const { payload_base64, placa_informada } = await readJson(request, veiculoSchema);
     payloadHash = sha256(payload_base64).slice(0, 32);
 
@@ -29,6 +32,7 @@ export async function POST(request: Request) {
 
     if (!result.success) {
       db.saveConsulta({
+        orgId: user.orgId,
         userId: user.id,
         fluxo: "veiculo",
         sucesso: false,
@@ -43,6 +47,7 @@ export async function POST(request: Request) {
 
     if (validation.problemas.length > 0) {
       db.saveConsulta({
+        orgId: user.orgId,
         userId: user.id,
         fluxo: "veiculo",
         sucesso: false,
@@ -52,7 +57,7 @@ export async function POST(request: Request) {
         payloadHash,
         problemas: validation.problemas,
       });
-      void dispatchWebhooksForUser(user.id, "document.rejected", {
+      void dispatchWebhooksForUser(user.orgId, user.id, "document.rejected", {
         fluxo: "veiculo",
         template_name: result.metadata?.template_name,
         campos: toStringFields(result.data || {}),
@@ -71,6 +76,7 @@ export async function POST(request: Request) {
     }
 
     const record = db.saveVeiculo({
+      orgId: user.orgId,
       userId: user.id,
       placa: validation.placa!,
       renavam: validation.renavam!,
@@ -85,6 +91,7 @@ export async function POST(request: Request) {
     });
 
     db.saveConsulta({
+      orgId: user.orgId,
       userId: user.id,
       fluxo: "veiculo",
       sucesso: true,
@@ -93,7 +100,7 @@ export async function POST(request: Request) {
       payloadHash,
     });
 
-    void dispatchWebhooksForUser(user.id, "document.decoded", {
+    void dispatchWebhooksForUser(user.orgId, user.id, "document.decoded", {
       fluxo: "veiculo",
       template_name: result.metadata?.template_name,
       campos: toStringFields(result.data || {}),
@@ -105,6 +112,7 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof VioClientError && user) {
       db.saveConsulta({
+        orgId: user.orgId,
         userId: user.id,
         fluxo: "veiculo",
         sucesso: false,
@@ -121,9 +129,11 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   try {
     const user = await requireUser(request);
+    assertCanWrite(user);
+    assertScope(user, "veiculos:write");
     const id = new URL(request.url).searchParams.get("id");
     if (!id) return apiResponse({ success: false, error: "Informe o id" }, { status: 400 });
-    const removed = db.deleteVeiculo(user.id, id);
+    const removed = db.deleteVeiculo(user.orgId, id);
     return apiResponse({ success: removed, message: removed ? "Removido" : "Registro não encontrado" });
   } catch (error) {
     return errorResponse(error);

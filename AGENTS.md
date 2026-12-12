@@ -49,9 +49,10 @@ Stack: Next.js 16 (App Router) + TypeScript + Tailwind + SQLite
 - A `X-API-Key` do consulta.dev.br vive **somente no servidor**
   (`VIO_API_KEY`); o navegador nunca a recebe. O QR é lido no cliente
   (zxing-wasm); só o `payload_base64` trafega.
-- Toda rota nova exige: sessão (`requireUser`), validação Zod com limite
-  de corpo (`readJson`), rate limit quando decodifica, e escopo por
-  `userId` em toda consulta/remoção.
+- Toda rota nova exige: ator resolvido (`requireUser` — sessão **ou** API key
+  com escopos), validação Zod com limite de corpo (`readJson`), rate limit
+  quando decodifica, e escopo por **`orgId`** em toda consulta/remoção.
+  Gestão de equipe/chaves é sessão-only (admin); chaves `vfk_` nunca em código cliente.
 - PII (e-mail, nome, CPF, documento, placa, Renavam, chassi, proprietário
   e campos de consultas) é criptografada em repouso — novos campos
   pessoais devem entrar no transform de `serializeState`/`deserializeState`

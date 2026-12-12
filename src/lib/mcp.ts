@@ -1,0 +1,403 @@
+import { db } from "./db";
+import { decodePayload, VioClientError } from "./vio-client";
+import { validateMotorista, validateVeiculo, ageFromDate, parseDate } from "./rules";
+import { toStringFields } from "./audit";
+import { savePhoto } from "./photos";
+import { sha256 } from "./security";
+import { assertCanWrite, assertScope, type ActorContext } from "./require-user";
+import { dispatchWebhooksForUser } from "./webhook";
+
+/**
+ * Servidor MCP do viofrota (JSON-RPC 2.0 sobre HTTP, stateless).
+ * Transporte: POST /api/mcp com X-API-Key (escopo mcp:tools) ou sessão.
+ * Tools expõem as operações de consulta para agentes externos; a tool
+ * render_consulta_card devolve uma superfície A2UI (padrão Google
+ * agent-to-UI) para o host renderizar o cartão da consulta.
+ */
+
+interface ToolDef {
+  name: string;
+  description: string;
+  scope: string;
+  inputSchema: Record<string, unknown>;
+}
+
+const TOOLS: ToolDef[] = [
+  {
+    name: "viofrota.decode_document",
+    description: "Decodifica um QR Code VIO (CNH, CIN, CRLV-e) e devolve os campos estruturados.",
+    scope: "decode",
+    inputSchema: {
+      type: "object",
+      properties: {
+        payload_base64: { type: "string", description: "Conteúdo do QR Code em Base64" },
+        include_photo_base64: { type: "boolean", default: false },
+      },
+      required: ["payload_base64"],
+    },
+  },
+  {
+    name: "viofrota.create_motorista",
+    description: "Lê CNH/CIN do QR Code, valida (idade, CPF, vencimento) e cadastra o motorista da organização.",
+    scope: "motoristas:write",
+    inputSchema: {
+      type: "object",
+      properties: { payload_base64: { type: "string" } },
+      required: ["payload_base64"],
+    },
+  },
+  {
+    name: "viofrota.create_veiculo",
+    description: "Valida o CRLV-e do QR Code (placa, Renavam, proprietário) e cadastra o veículo.",
+    scope: "veiculos:write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        payload_base64: { type: "string" },
+        placa_informada: { type: "string" },
+      },
+      required: ["payload_base64"],
+    },
+  },
+  {
+    name: "viofrota.checkin_document",
+    description: "Registra check-in de portaria a partir do QR Code e devolve a sugestão de liberação.",
+    scope: "checkin:write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        payload_base64: { type: "string" },
+        regra_idade_minima: { type: "number" },
+      },
+      required: ["payload_base64"],
+    },
+  },
+  {
+    name: "viofrota.list_motoristas",
+    description: "Lista os motoristas cadastrados na organização.",
+    scope: "motoristas:read",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "viofrota.list_consultas",
+    description: "Lista o histórico de consultas da organização (mais recentes primeiro).",
+    scope: "consultas:read",
+    inputSchema: {
+      type: "object",
+      properties: { limit: { type: "number", default: 20 } },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "viofrota.render_consulta_card",
+    description: "Devolve uma superfície A2UI (cartão) de uma consulta, para o host renderizar na interface do agente.",
+    scope: "consultas:read",
+    inputSchema: {
+      type: "object",
+      properties: { consulta_id: { type: "string" } },
+      required: ["consulta_id"],
+    },
+  },
+];
+
+function audit(
+  ctx: ActorContext,
+  fluxo: "motorista" | "veiculo" | "checkin" | "decode",
+  sucesso: boolean,
+  campos: Record<string, string>,
+  payloadHash: string,
+  extra?: { erro?: string; templateName?: string; photoFile?: string; problemas?: string[] },
+): void {
+  db.saveConsulta({
+    orgId: ctx.orgId,
+    userId: ctx.id,
+    fluxo,
+    sucesso,
+    erro: extra?.erro,
+    templateName: extra?.templateName,
+    campos,
+    payloadHash,
+    photoFile: extra?.photoFile,
+    problemas: extra?.problemas,
+  });
+}
+
+async function callTool(ctx: ActorContext, name: string, args: Record<string, unknown>): Promise<unknown> {
+  const tool = TOOLS.find((t) => t.name === name);
+  if (!tool) throw new Error(`Ferramenta desconhecida: ${name}`);
+  assertScope(ctx, tool.scope);
+  const needsWrite = tool.scope.endsWith(":write") || name === "viofrota.decode_document";
+  if (needsWrite) assertCanWrite(ctx);
+
+  const payloadBase64 = typeof args.payload_base64 === "string" ? args.payload_base64 : "";
+
+  switch (name) {
+    case "viofrota.decode_document": {
+      if (payloadBase64.length < 16) throw new Error("payload_base64 inválido");
+      const payloadHash = sha256(payloadBase64).slice(0, 32);
+      const result = await decodePayload(payloadBase64, args.include_photo_base64 === true);
+      const campos = result.success ? toStringFields(result.data || {}) : {};
+      const photoFile =
+        result.success && result.photo_base64 ? savePhoto(ctx.orgId, payloadHash, result.photo_base64) : undefined;
+      audit(ctx, "decode", result.success, campos, payloadHash, {
+        erro: result.success ? undefined : result.error,
+        templateName: result.metadata?.template_name,
+        photoFile,
+      });
+      if (result.success) {
+        void dispatchWebhooksForUser(ctx.orgId, ctx.id, "document.decoded", {
+          fluxo: "decode",
+          template_name: result.metadata?.template_name,
+          campos,
+          has_photo: Boolean(photoFile),
+          photo_base64: result.photo_base64 || undefined,
+        }).catch(() => undefined);
+      }
+      return result;
+    }
+
+    case "viofrota.create_motorista": {
+      if (payloadBase64.length < 16) throw new Error("payload_base64 inválido");
+      const payloadHash = sha256(payloadBase64).slice(0, 32);
+      const result = await decodePayload(payloadBase64, true);
+      if (!result.success) {
+        audit(ctx, "motorista", false, {}, payloadHash, { erro: result.error || "Falha de decodificação" });
+        return { success: false, error: result.error || "Falha de decodificação" };
+      }
+      const validation = validateMotorista(result.data || {}, result.metadata?.template_name);
+      const campos = toStringFields(result.data || {});
+      const photoFile = result.photo_base64 ? savePhoto(ctx.orgId, payloadHash, result.photo_base64) : undefined;
+      if (validation.problemas.length > 0) {
+        audit(ctx, "motorista", false, campos, payloadHash, {
+          erro: "Validação recusada",
+          templateName: result.metadata?.template_name,
+          photoFile,
+          problemas: validation.problemas,
+        });
+        void dispatchWebhooksForUser(ctx.orgId, ctx.id, "document.rejected", {
+          fluxo: "motorista",
+          campos,
+          problemas: validation.problemas,
+        }).catch(() => undefined);
+        return { success: false, code: "VALIDATION_FAILED", problemas: validation.problemas };
+      }
+      const motorista = db.saveMotorista({
+        orgId: ctx.orgId,
+        userId: ctx.id,
+        nome: validation.nome!,
+        cpf: validation.cpf!,
+        dataNascimento: validation.dataNascimento!,
+        documento: validation.documento || "não identificado",
+        tipoDocumento: validation.tipoDocumento,
+        categoria: validation.categoria || undefined,
+        validade: validation.validade || undefined,
+        payloadHash,
+        photoFile,
+        templateName: result.metadata?.template_name,
+      });
+      audit(ctx, "motorista", true, campos, payloadHash, { templateName: result.metadata?.template_name, photoFile });
+      void dispatchWebhooksForUser(ctx.orgId, ctx.id, "document.decoded", {
+        fluxo: "motorista",
+        template_name: result.metadata?.template_name,
+        campos,
+        motorista,
+        has_photo: Boolean(photoFile),
+        photo_base64: result.photo_base64 || undefined,
+      }).catch(() => undefined);
+      return { success: true, motorista };
+    }
+
+    case "viofrota.create_veiculo": {
+      if (payloadBase64.length < 16) throw new Error("payload_base64 inválido");
+      const payloadHash = sha256(payloadBase64).slice(0, 32);
+      const result = await decodePayload(payloadBase64, false);
+      if (!result.success) {
+        audit(ctx, "veiculo", false, {}, payloadHash, { erro: result.error || "Falha de decodificação" });
+        return { success: false, error: result.error || "Falha de decodificação" };
+      }
+      const placaInformada = typeof args.placa_informada === "string" ? args.placa_informada : undefined;
+      const validation = validateVeiculo(result.data || {}, placaInformada);
+      const campos = toStringFields(result.data || {});
+      if (validation.problemas.length > 0) {
+        audit(ctx, "veiculo", false, campos, payloadHash, {
+          erro: "Validação recusada",
+          templateName: result.metadata?.template_name,
+          problemas: validation.problemas,
+        });
+        return { success: false, code: "VALIDATION_FAILED", problemas: validation.problemas };
+      }
+      const veiculo = db.saveVeiculo({
+        orgId: ctx.orgId,
+        userId: ctx.id,
+        placa: validation.placa!,
+        renavam: validation.renavam!,
+        chassi: validation.chassi || undefined,
+        marcaModelo: validation.marcaModelo || "não identificado",
+        anoFabricacao: validation.anoFabricacao || undefined,
+        cor: validation.cor || undefined,
+        proprietario: validation.proprietario!,
+        placaConfere: validation.placaConfere,
+        payloadHash,
+        templateName: result.metadata?.template_name,
+      });
+      audit(ctx, "veiculo", true, campos, payloadHash, { templateName: result.metadata?.template_name });
+      return { success: true, veiculo };
+    }
+
+    case "viofrota.checkin_document": {
+      if (payloadBase64.length < 16) throw new Error("payload_base64 inválido");
+      const payloadHash = sha256(payloadBase64).slice(0, 32);
+      const result = await decodePayload(payloadBase64, true);
+      if (!result.success) {
+        audit(ctx, "checkin", false, {}, payloadHash, { erro: result.error || "Falha de decodificação" });
+        return { success: false, error: result.error || "Falha de decodificação" };
+      }
+      const validation = validateMotorista(result.data || {}, result.metadata?.template_name);
+      const photoFile = result.photo_base64 ? savePhoto(ctx.orgId, payloadHash, result.photo_base64) : undefined;
+      const minAge = typeof args.regra_idade_minima === "number" ? args.regra_idade_minima : 18;
+      const nascimento = parseDate(validation.dataNascimento);
+      const idade = nascimento ? ageFromDate(nascimento) : null;
+      const liberado = validation.problemas.length === 0 && idade !== null && idade >= minAge;
+      const checkin = db.saveCheckin({
+        orgId: ctx.orgId,
+        userId: ctx.id,
+        nome: validation.nome || "não identificado",
+        documento: validation.documento || "não identificado",
+        tipoDocumento: validation.tipoDocumento,
+        liberado,
+        motivo: liberado ? "Regras atendidas" : validation.problemas.join("; ") || "Regra não atendida",
+        photoFile,
+      });
+      audit(ctx, "checkin", liberado, toStringFields(result.data || {}), payloadHash, {
+        templateName: result.metadata?.template_name,
+        photoFile,
+      });
+      return { success: true, checkin, sugestao: liberado ? "liberar" : "bloquear" };
+    }
+
+    case "viofrota.list_motoristas":
+      return { motoristas: db.listMotoristas(ctx.orgId) };
+
+    case "viofrota.list_consultas": {
+      const limit = typeof args.limit === "number" && args.limit > 0 ? Math.min(Math.floor(args.limit), 100) : 20;
+      return { consultas: db.listConsultas(ctx.orgId, limit) };
+    }
+
+    case "viofrota.render_consulta_card": {
+      const consultaId = typeof args.consulta_id === "string" ? args.consulta_id : "";
+      const consulta = db.listConsultas(ctx.orgId, 200).find((c) => c.id === consultaId);
+      if (!consulta) throw new Error("Consulta não encontrada nesta organização");
+      const entries = Object.entries(consulta.campos).slice(0, 12);
+      const fieldIds = entries.map((_, i) => `field-${i}`);
+      return {
+        a2ui: {
+          surfaceId: `consulta-${consulta.id}`,
+          components: [
+            { id: "root", component: "Column", children: ["title", "status", ...fieldIds, ...(consulta.photoFile ? ["photo-hint"] : [])] },
+            { id: "title", component: "Text", text: { literalString: consulta.templateName || "Consulta de documento" }, usageHint: "h2" },
+            {
+              id: "status",
+              component: "Text",
+              text: { literalString: consulta.sucesso ? "Consulta concluída" : `Falha: ${consulta.erro || "ver detalhes"}` },
+            },
+            ...entries.map(([key, value], i) => ({
+              id: `field-${i}`,
+              component: "Text",
+              text: { literalString: `${key}: ${value}` },
+            })),
+            ...(consulta.photoFile
+              ? [{ id: "photo-hint", component: "Text", text: { literalString: "Foto do documento disponível no painel (requer sessão)" } }]
+              : []),
+          ],
+        },
+        consulta,
+      };
+    }
+
+    default:
+      throw new Error(`Ferramenta desconhecida: ${name}`);
+  }
+}
+
+interface RpcRequest {
+  jsonrpc?: string;
+  id?: string | number | null;
+  method?: string;
+  params?: Record<string, unknown>;
+}
+
+function rpcError(id: string | number | null, code: number, message: string) {
+  return { jsonrpc: "2.0", id: id ?? null, error: { code, message } };
+}
+
+export async function handleMcpRequest(ctx: ActorContext, payload: unknown): Promise<unknown> {
+  const handleOne = async (item: RpcRequest): Promise<unknown> => {
+    const id = item.id ?? null;
+    const method = item.method ?? "";
+    if (method.startsWith("notifications/")) return null;
+    try {
+      switch (method) {
+        case "initialize":
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: {
+              protocolVersion: typeof item.params?.protocolVersion === "string" ? item.params.protocolVersion : "2025-03-26",
+              capabilities: { tools: { listChanged: false } },
+              serverInfo: { name: "viofrota", version: "0.1.0" },
+            },
+          };
+        case "ping":
+          return { jsonrpc: "2.0", id, result: {} };
+        case "tools/list":
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: { tools: TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) },
+          };
+        case "tools/call": {
+          const name = typeof item.params?.name === "string" ? item.params.name : "";
+          const args = (item.params?.arguments as Record<string, unknown>) ?? {};
+          try {
+            const structured = await callTool(ctx, name, args);
+            return {
+              jsonrpc: "2.0",
+              id,
+              result: {
+                content: [{ type: "text", text: JSON.stringify(structured) }],
+                structuredContent: structured,
+                isError: false,
+              },
+            };
+          } catch (error) {
+            const message =
+              error instanceof VioClientError
+                ? error.message
+                : error instanceof Error
+                  ? error.message
+                  : "erro interno";
+            return {
+              jsonrpc: "2.0",
+              id,
+              result: { content: [{ type: "text", text: message }], isError: true },
+            };
+          }
+        }
+        default:
+          return rpcError(id, -32601, `Método não suportado: ${method}`);
+      }
+    } catch (error) {
+      return rpcError(id, -32603, error instanceof Error ? error.message : "erro interno");
+    }
+  };
+
+  if (Array.isArray(payload)) {
+    const responses = (await Promise.all(payload.map((item) => handleOne(item as RpcRequest)))).filter(
+      (r) => r !== null,
+    );
+    return responses.length ? responses : null;
+  }
+  return handleOne(payload as RpcRequest);
+}
+
+export { TOOLS as MCP_TOOLS };

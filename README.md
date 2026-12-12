@@ -4,6 +4,21 @@ SaaS **open source** de validação de documentos brasileiros via QR Code VIO �
 
 Construído sobre a API do [consulta.dev.br](https://consulta.dev.br), na mesma pegada da plataforma: **Next.js + login passwordless (OTP por e-mail) + Docker**.
 
+## Multi-tenant, API para clientes e agentes (MCP/A2UI)
+
+- **Organizações com múltiplos membros** (admin/operator/viewer): todos os
+  dados são escopados pela organização; convites por e-mail se completam no
+  primeiro login. Troque a organização ativa no seletor do topo.
+- **Chaves de API por organização** (Dashboard → Chaves API): escopos
+  granulares (`decode`, `motoristas:read/write`, …, `mcp:tools`), mostradas
+  uma única vez, revogáveis, com último uso registrado. Sistemas externos
+  usam `X-API-Key` nas mesmas rotas `/api/v1/*`.
+- **Servidor MCP** em `POST /api/v1/mcp` para agentes/LLMs operarem o
+  viofrota com ferramentas (decodificar, cadastrar, check-in, listar) e a
+  tool `render_consulta_card`, que devolve uma **superfície A2UI**
+  (cartão declarativo no padrão agent-to-UI do Google) para o host exibir.
+- Detalhes e exemplos: [`docs/AGENTES-MCP-A2UI.md`](docs/AGENTES-MCP-A2UI.md).
+
 ## Casos de uso
 
 | Fluxo | O que faz |

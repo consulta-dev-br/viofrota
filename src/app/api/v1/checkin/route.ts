@@ -4,7 +4,7 @@ import { validateMotorista, ageFromDate, parseDate } from "@/lib/rules";
 import { toStringFields } from "@/lib/audit";
 import { apiResponse, errorResponse, readJson } from "@/lib/request-security";
 import { checkinSchema } from "@/lib/schemas";
-import { requireUser } from "@/lib/require-user";
+import { assertCanWrite, assertScope, requireUser, type ActorContext } from "@/lib/require-user";
 import { sha256 } from "@/lib/security";
 import { savePhoto } from "@/lib/photos";
 import { dispatchWebhooksForUser } from "@/lib/webhook";
@@ -12,7 +12,8 @@ import { dispatchWebhooksForUser } from "@/lib/webhook";
 export async function GET(request: Request) {
   try {
     const user = await requireUser(request);
-    return apiResponse({ success: true, checkins: db.listCheckins(user.id) });
+    assertScope(user, "checkin:read");
+    return apiResponse({ success: true, checkins: db.listCheckins(user.orgId) });
   } catch (error) {
     return errorResponse(error);
   }
@@ -23,10 +24,12 @@ export async function GET(request: Request) {
  * A DECISÃO final é do sistema do cliente — aqui registramos a sugestão.
  */
 export async function POST(request: Request) {
-  let user: { id: string; email: string; createdAt: string } | null = null;
+  let user: ActorContext | null = null;
   let payloadHash = "";
   try {
     user = await requireUser(request);
+    assertCanWrite(user);
+    assertScope(user, "checkin:write");
     const { payload_base64, regra_idade_minima } = await readJson(request, checkinSchema);
     payloadHash = sha256(payload_base64).slice(0, 32);
 
@@ -34,6 +37,7 @@ export async function POST(request: Request) {
 
     if (!result.success) {
       db.saveConsulta({
+        orgId: user.orgId,
         userId: user.id,
         fluxo: "checkin",
         sucesso: false,
@@ -45,7 +49,7 @@ export async function POST(request: Request) {
     }
 
     const validation = validateMotorista(result.data || {}, result.metadata?.template_name);
-    const photoFile = result.photo_base64 ? savePhoto(user.id, payloadHash, result.photo_base64) : undefined;
+    const photoFile = result.photo_base64 ? savePhoto(user.orgId, payloadHash, result.photo_base64) : undefined;
 
     const minAge = regra_idade_minima ?? Number.parseInt(process.env.MIN_DRIVER_AGE || "18", 10);
     const nascimento = parseDate(validation.dataNascimento);
@@ -60,6 +64,7 @@ export async function POST(request: Request) {
           .join(" | ") || "Regra não atendida";
 
     const record = db.saveCheckin({
+      orgId: user.orgId,
       userId: user.id,
       nome: validation.nome || "não identificado",
       documento: validation.documento || "não identificado",
@@ -70,6 +75,7 @@ export async function POST(request: Request) {
     });
 
     db.saveConsulta({
+      orgId: user.orgId,
       userId: user.id,
       fluxo: "checkin",
       sucesso: liberado,
@@ -80,7 +86,7 @@ export async function POST(request: Request) {
       photoFile,
       problemas: documentosOk ? undefined : validation.problemas,
     });
-    void dispatchWebhooksForUser(user.id, "document.decoded", {
+    void dispatchWebhooksForUser(user.orgId, user.id, "document.decoded", {
       fluxo: "checkin",
       template_name: result.metadata?.template_name,
       campos: toStringFields(result.data || {}),
@@ -99,6 +105,7 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof VioClientError && user) {
       db.saveConsulta({
+        orgId: user.orgId,
         userId: user.id,
         fluxo: "checkin",
         sucesso: false,

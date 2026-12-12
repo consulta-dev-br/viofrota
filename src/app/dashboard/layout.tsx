@@ -2,6 +2,8 @@ import Link from "next/link";
 import { getCurrentUser } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import LogoutButton from "@/components/LogoutButton";
+import OrgSwitcher from "@/components/OrgSwitcher";
+import { db } from "@/lib/db";
 
 const NAV = [
   { href: "/dashboard", label: "Resumo" },
@@ -10,6 +12,8 @@ const NAV = [
   { href: "/dashboard/checkin", label: "Check-in" },
   { href: "/dashboard/consultas", label: "Consultas" },
   { href: "/dashboard/webhooks", label: "Webhooks" },
+  { href: "/dashboard/equipe", label: "Equipe" },
+  { href: "/dashboard/api-keys", label: "Chaves API" },
   { href: "/dashboard/demo", label: "Demo" },
 ];
 
@@ -36,6 +40,10 @@ export default async function DashboardLayout({ children }: { children: React.Re
             ))}
           </nav>
           <div className="flex items-center gap-3">
+            <OrgSwitcher
+              orgs={db.listOrgsForUser(user.id).map(({ org, role }) => ({ id: org.id, name: org.name, role }))}
+              activeOrgId={user.orgId}
+            />
             <span className="hidden max-w-40 truncate text-xs text-muted-foreground lg:inline">{user.email}</span>
             <LogoutButton />
           </div>

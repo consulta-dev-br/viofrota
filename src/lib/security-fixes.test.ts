@@ -93,10 +93,12 @@ describe("persistência e exclusão em cascata", () => {
 
   it("excluir motorista remove consultas do payload e a foto órfã", () => {
     const user = db.createUser("teste@exemplo.com");
+    const org = db.getOrCreatePersonalOrg(user);
     const photoFile = savePhoto(user.id, "hashcascade", PNG_BASE64);
     expect(photoFile).toBeDefined();
 
     const motorista = db.saveMotorista({
+      orgId: org.id,
       userId: user.id,
       nome: "Maria Teste",
       cpf: "52998224725",
@@ -107,6 +109,7 @@ describe("persistência e exclusão em cascata", () => {
       photoFile,
     });
     db.saveConsulta({
+      orgId: org.id,
       userId: user.id,
       fluxo: "motorista",
       sucesso: true,
@@ -115,8 +118,8 @@ describe("persistência e exclusão em cascata", () => {
       photoFile,
     });
 
-    expect(db.deleteMotorista(user.id, motorista.id)).toBe(true);
-    expect(db.listConsultas(user.id).some((c) => c.payloadHash === "hashcascade")).toBe(false);
+    expect(db.deleteMotorista(org.id, motorista.id)).toBe(true);
+    expect(db.listConsultas(org.id).some((c) => c.payloadHash === "hashcascade")).toBe(false);
     expect(fs.existsSync(path.join(dataDir, "photos", photoFile!))).toBe(false);
   });
 });
@@ -145,10 +148,12 @@ describe("criptografia em repouso + SQLite", () => {
   it("PII e foto não ficam em claro no disco; foto volta descriptografada", async () => {
     const { readPhoto } = await import("./photos");
     const user = db.createUser("sigilo@exemplo.com");
+    const org = db.getOrCreatePersonalOrg(user);
     const photoFile = savePhoto(user.id, "hashsigilo", PNG_BASE64);
     expect(photoFile).toBeDefined();
 
     db.saveMotorista({
+      orgId: org.id,
       userId: user.id,
       nome: "Nome Sigiloso",
       cpf: "52998224725",
@@ -199,7 +204,8 @@ describe("criptografia em repouso + SQLite", () => {
     fs.writeFileSync(path.join(dir, "db.json"), JSON.stringify(legacy), "utf8");
     process.env.DATA_DIR = dir;
     try {
-      const list = db.listMotoristas("usr_legado");
+      const orgId = db.listOrgsForUser("usr_legado")[0].org.id;
+      const list = db.listMotoristas(orgId);
       expect(list).toHaveLength(1);
       expect(list[0].nome).toBe("Legado Silva");
       expect(fs.existsSync(path.join(dir, "db.sqlite"))).toBe(true);

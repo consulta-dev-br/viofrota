@@ -59,6 +59,9 @@ Checklist funcional (use um documento **seu** ou QR de teste autorizado):
 - [ ] Check-in registra sugestão 🟢/🔴
 - [ ] Consultas mostra todas as leituras (inclusive recusadas), com foto no detalhe
 - [ ] Webhook de teste recebe `document.decoded` com assinatura válida e aparece como ENTREGUE no log de entregas
+- [ ] Equipe: convite completa no primeiro login do convidado e o papel `viewer` não consegue cadastrar (403)
+- [ ] Chave de API de leitura lê motoristas e é recusada ao cadastrar (403); chave revogada retorna 401
+- [ ] MCP: `initialize` + `tools/list` respondem e `tools/call` cadastra/consulta com chave `mcp:tools`
 - [ ] PII fora do disco em claro: `grep -a "SEU-NOME-DE-TESTE" db.sqlite` sem resultado; arquivos `0600`
 - [ ] Backup do volume ensaiado com restore em ambiente limpo (mesma `DATA_ENCRYPTION_KEY`)
 - [ ] Rollback identificado (imagem/commit anterior) antes de implantar

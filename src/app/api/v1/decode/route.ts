@@ -3,7 +3,7 @@ import { decodePayload, VioClientError } from "@/lib/vio-client";
 import { toStringFields } from "@/lib/audit";
 import { apiResponse, errorResponse, readJson } from "@/lib/request-security";
 import { decodeSchema } from "@/lib/schemas";
-import { requireUser } from "@/lib/require-user";
+import { assertCanWrite, assertScope, requireUser, type ActorContext } from "@/lib/require-user";
 import { sha256 } from "@/lib/security";
 import { savePhoto } from "@/lib/photos";
 import { dispatchWebhooksForUser } from "@/lib/webhook";
@@ -14,10 +14,12 @@ import { dispatchWebhooksForUser } from "@/lib/webhook";
  * Útil para ensinar a integração sem duplicar a chamada no cliente.
  */
 export async function POST(request: Request) {
-  let user: { id: string; email: string; createdAt: string } | null = null;
+  let user: ActorContext | null = null;
   let payloadHash = "";
   try {
     user = await requireUser(request);
+    assertCanWrite(user);
+    assertScope(user, "decode");
     const { payload_base64, include_photo_base64 } = await readJson(request, decodeSchema);
     payloadHash = sha256(payload_base64).slice(0, 32);
 
@@ -32,9 +34,10 @@ export async function POST(request: Request) {
     }
 
     const result = await decodePayload(payload_base64, include_photo_base64);
-    const photoFile = result.success && result.photo_base64 ? savePhoto(user.id, payloadHash, result.photo_base64) : undefined;
+    const photoFile = result.success && result.photo_base64 ? savePhoto(user.orgId, payloadHash, result.photo_base64) : undefined;
 
     db.saveConsulta({
+      orgId: user.orgId,
       userId: user.id,
       fluxo: "decode",
       sucesso: result.success,
@@ -45,7 +48,7 @@ export async function POST(request: Request) {
       photoFile,
     });
     if (result.success) {
-      void dispatchWebhooksForUser(user.id, "document.decoded", {
+      void dispatchWebhooksForUser(user.orgId, user.id, "document.decoded", {
         fluxo: "decode",
         template_name: result.metadata?.template_name,
         campos: toStringFields(result.data || {}),
@@ -61,6 +64,7 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof VioClientError && user) {
       db.saveConsulta({
+        orgId: user.orgId,
         userId: user.id,
         fluxo: "decode",
         sucesso: false,

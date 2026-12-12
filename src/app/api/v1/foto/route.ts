@@ -1,5 +1,5 @@
 import { apiResponse, errorResponse } from "@/lib/request-security";
-import { requireUser } from "@/lib/require-user";
+import { assertAnyScope, requireUser } from "@/lib/require-user";
 import { readPhoto } from "@/lib/photos";
 
 /**
@@ -9,10 +9,11 @@ import { readPhoto } from "@/lib/photos";
 export async function GET(request: Request) {
   try {
     const user = await requireUser(request);
+    assertAnyScope(user, ["consultas:read", "motoristas:read", "checkin:read"]);
     const name = new URL(request.url).searchParams.get("nome");
     if (!name) return apiResponse({ success: false, error: "Informe a foto" }, { status: 400 });
 
-    const buffer = readPhoto(user.id, name);
+    const buffer = readPhoto(user.orgId, name);
     if (!buffer) return apiResponse({ success: false, error: "Foto não encontrada" }, { status: 404 });
 
     return new Response(new Uint8Array(buffer), {

@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { apiResponse, errorResponse, readJson } from "@/lib/request-security";
 import { createWebhookSchema, patchWebhookSchema } from "@/lib/schemas";
-import { requireUser } from "@/lib/require-user";
+import { assertCanWrite, assertScope, requireUser } from "@/lib/require-user";
 
 function publicWebhook(w: ReturnType<typeof db.listWebhooks>[number]) {
   return {
@@ -21,10 +21,11 @@ function publicWebhook(w: ReturnType<typeof db.listWebhooks>[number]) {
 export async function GET(request: Request) {
   try {
     const user = await requireUser(request);
+    assertScope(user, "webhooks:manage");
     return apiResponse({
       success: true,
-      webhooks: db.listWebhooks(user.id).map(publicWebhook),
-      deliveries: db.listWebhookDeliveries(user.id, 30).map((d) => ({
+      webhooks: db.listWebhooks(user.orgId).map(publicWebhook),
+      deliveries: db.listWebhookDeliveries(user.orgId, 30).map((d) => ({
         id: d.id,
         webhookId: d.webhookId,
         event: d.event,
@@ -43,8 +44,11 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await requireUser(request);
+    assertCanWrite(user);
+    assertScope(user, "webhooks:manage");
     const body = await readJson(request, createWebhookSchema);
     const record = db.createWebhook({
+      orgId: user.orgId,
       userId: user.id,
       name: body.name,
       url: body.url,
@@ -62,8 +66,10 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const user = await requireUser(request);
+    assertCanWrite(user);
+    assertScope(user, "webhooks:manage");
     const { id, active } = await readJson(request, patchWebhookSchema);
-    const updated = db.setWebhookActive(user.id, id, active);
+    const updated = db.setWebhookActive(user.orgId, id, active);
     return apiResponse({ success: updated, message: updated ? "Atualizado" : "Endpoint não encontrado" }, { status: updated ? 200 : 404 });
   } catch (error) {
     return errorResponse(error);
@@ -73,9 +79,11 @@ export async function PATCH(request: Request) {
 export async function DELETE(request: Request) {
   try {
     const user = await requireUser(request);
+    assertCanWrite(user);
+    assertScope(user, "webhooks:manage");
     const id = new URL(request.url).searchParams.get("id");
     if (!id) return apiResponse({ success: false, error: "Informe o id" }, { status: 400 });
-    const removed = db.deleteWebhook(user.id, id);
+    const removed = db.deleteWebhook(user.orgId, id);
     return apiResponse({ success: removed, message: removed ? "Removido" : "Endpoint não encontrado" });
   } catch (error) {
     return errorResponse(error);

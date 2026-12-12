@@ -56,7 +56,9 @@ describe("webhook HMAC", () => {
     hits = [];
     failFirst = false;
     const user = db.createUser("wh@exemplo.com");
+    const org = db.getOrCreatePersonalOrg(user);
     db.createWebhook({
+      orgId: org.id,
       userId: user.id,
       name: "Receptor de teste",
       url: `${baseUrl}/hook`,
@@ -66,7 +68,7 @@ describe("webhook HMAC", () => {
       active: true,
     });
 
-    const result = await dispatchWebhooksForUser(user.id, "document.decoded", {
+    const result = await dispatchWebhooksForUser(org.id, user.id, "document.decoded", {
       fluxo: "motorista",
       campos: { nome: "Teste" },
       photo_base64: "NAO-DEVE-IR",
@@ -82,7 +84,7 @@ describe("webhook HMAC", () => {
     // includePhoto=false: a foto não viaja no payload
     expect(hit.rawBody).not.toContain("NAO-DEVE-IR");
 
-    const deliveries = db.listWebhookDeliveries(user.id);
+    const deliveries = db.listWebhookDeliveries(org.id);
     expect(deliveries).toHaveLength(1);
     expect(deliveries[0].ok).toBe(true);
     expect(deliveries[0].attempts).toBe(1);
@@ -92,10 +94,11 @@ describe("webhook HMAC", () => {
     hits = [];
     failFirst = true;
     const user = db.getUserByEmail("wh@exemplo.com")!;
-    const result = await dispatchWebhooksForUser(user.id, "document.decoded", { fluxo: "veiculo" });
+    const org = db.getOrCreatePersonalOrg(user);
+    const result = await dispatchWebhooksForUser(org.id, user.id, "document.decoded", { fluxo: "veiculo" });
     expect(result.delivered).toBe(1);
     expect(hits).toHaveLength(2);
-    const last = db.listWebhookDeliveries(user.id)[0];
+    const last = db.listWebhookDeliveries(org.id)[0];
     expect(last.attempts).toBe(2);
     expect(last.ok).toBe(true);
   });
@@ -110,7 +113,8 @@ describe("webhook HMAC", () => {
     hits = [];
     failFirst = false;
     const user = db.getUserByEmail("wh@exemplo.com")!;
-    const result = await dispatchWebhooksForUser(user.id, "document.rejected", { fluxo: "motorista" });
+    const org = db.getOrCreatePersonalOrg(user);
+    const result = await dispatchWebhooksForUser(org.id, user.id, "document.rejected", { fluxo: "motorista" });
     expect(result.attempted).toBe(0);
     expect(hits).toHaveLength(0);
   });

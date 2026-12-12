@@ -31,7 +31,42 @@ interface StoredOtp {
 interface StoredSession {
   tokenHash: string;
   userId: string;
+  orgId?: string;
   expiresAt: number;
+}
+
+interface StoredOrg {
+  id: string;
+  name: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+type OrgRole = "admin" | "operator" | "viewer";
+
+interface StoredMembership {
+  id: string;
+  orgId: string;
+  userId?: string;
+  /** E-mail do convite (criptografado em repouso); casa no primeiro login. */
+  email: string;
+  emailHash: string;
+  role: OrgRole;
+  createdAt: string;
+}
+
+interface StoredApiKey {
+  id: string;
+  orgId: string;
+  name: string;
+  keyHash: string;
+  prefix: string;
+  lastFour: string;
+  scopes: string[];
+  active: boolean;
+  lastUsedAt?: string;
+  expiresAt?: string;
+  createdAt: string;
 }
 
 interface StoredRateLimit {
@@ -41,6 +76,7 @@ interface StoredRateLimit {
 
 interface StoredMotorista {
   id: string;
+  orgId: string;
   userId: string;
   nome: string;
   cpf: string;
@@ -57,6 +93,7 @@ interface StoredMotorista {
 
 interface StoredVeiculo {
   id: string;
+  orgId: string;
   userId: string;
   placa: string;
   renavam: string;
@@ -73,6 +110,7 @@ interface StoredVeiculo {
 
 interface StoredCheckin {
   id: string;
+  orgId: string;
   userId: string;
   nome: string;
   documento: string;
@@ -86,6 +124,7 @@ interface StoredCheckin {
 /** Auditoria: TODA consulta realizada (sucesso ou falha) fica registrada. */
 interface StoredConsulta {
   id: string;
+  orgId: string;
   userId: string;
   fluxo: "motorista" | "veiculo" | "checkin" | "decode";
   sucesso: boolean;
@@ -101,6 +140,7 @@ interface StoredConsulta {
 
 interface StoredWebhook {
   id: string;
+  orgId: string;
   userId: string;
   name: string;
   url: string;
@@ -115,6 +155,7 @@ interface StoredWebhook {
 
 interface StoredWebhookDelivery {
   id: string;
+  orgId: string;
   userId: string;
   webhookId: string;
   event: string;
@@ -138,6 +179,9 @@ interface DatabaseSchema {
   consultas: StoredConsulta[];
   webhooks: StoredWebhook[];
   webhookDeliveries: StoredWebhookDelivery[];
+  orgs: StoredOrg[];
+  memberships: StoredMembership[];
+  apiKeys: StoredApiKey[];
 }
 
 const EMPTY: DatabaseSchema = {
@@ -151,6 +195,9 @@ const EMPTY: DatabaseSchema = {
   consultas: [],
   webhooks: [],
   webhookDeliveries: [],
+  orgs: [],
+  memberships: [],
+  apiKeys: [],
 };
 
 function dataDir(): string {
@@ -274,6 +321,10 @@ function serializeState(data: DatabaseSchema): string {
       if (c.campos[key]) c.campos[key] = encryptString(c.campos[key]);
     }
   }
+  for (const mem of state.memberships) {
+    mem.emailHash = sha256(mem.email.trim().toLowerCase());
+    enc(mem as unknown as Record<string, unknown>, "email");
+  }
   for (const w of state.webhooks) {
     const r = w as unknown as Record<string, unknown>;
     enc(r, "url"); enc(r, "secret");
@@ -288,7 +339,7 @@ function serializeState(data: DatabaseSchema): string {
 function deserializeState(serialized: string): DatabaseSchema {
   const parsed = JSON.parse(serialized) as Partial<DatabaseSchema>;
   const merged: DatabaseSchema = { ...structuredClone(EMPTY), ...parsed };
-  for (const key of ["users", "otps", "sessions", "motoristas", "veiculos", "checkins", "consultas", "webhooks", "webhookDeliveries"] as const) {
+  for (const key of ["users", "otps", "sessions", "motoristas", "veiculos", "checkins", "consultas", "webhooks", "webhookDeliveries", "orgs", "memberships", "apiKeys"] as const) {
     if (!Array.isArray(merged[key])) throw new Error(`Banco inválido: coleção ${key} ausente`);
   }
   if (!merged.rateLimits || typeof merged.rateLimits !== "object" || Array.isArray(merged.rateLimits)) {
@@ -310,6 +361,9 @@ function deserializeState(serialized: string): DatabaseSchema {
   for (const c of merged.consultas) {
     for (const key of Object.keys(c.campos)) c.campos[key] = decryptString(c.campos[key]);
   }
+  for (const mem of merged.memberships) {
+    dec(mem as unknown as Record<string, unknown>, "email");
+  }
   for (const w of merged.webhooks) {
     const r = w as unknown as Record<string, unknown>;
     dec(r, "url"); dec(r, "secret");
@@ -320,13 +374,60 @@ function deserializeState(serialized: string): DatabaseSchema {
   return merged;
 }
 
+function ensurePersonalOrg(data: DatabaseSchema, user: StoredUser): StoredOrg {
+  const existing = data.memberships.find(
+    (m) => m.userId === user.id || m.emailHash === sha256(user.email.trim().toLowerCase()),
+  );
+  if (existing) {
+    const org = data.orgs.find((o) => o.id === existing.orgId);
+    if (org) {
+      if (!existing.userId) existing.userId = user.id;
+      return org;
+    }
+  }
+  const org: StoredOrg = {
+    id: randomId("org"),
+    name: "Minha frota",
+    createdBy: user.id,
+    createdAt: new Date().toISOString(),
+  };
+  data.orgs.push(org);
+  data.memberships.push({
+    id: randomId("mem"),
+    orgId: org.id,
+    userId: user.id,
+    email: user.email,
+    emailHash: sha256(user.email.trim().toLowerCase()),
+    role: "admin",
+    createdAt: new Date().toISOString(),
+  });
+  return org;
+}
+
+function applyLegacyOrgMigration(data: DatabaseSchema): void {
+  for (const user of data.users) ensurePersonalOrg(data, user);
+  const orgOfUser = (userId: string): string | undefined =>
+    data.memberships.find((m) => m.userId === userId)?.orgId;
+  for (const m of data.motoristas) if (!m.orgId) m.orgId = orgOfUser(m.userId) ?? "";
+  for (const v of data.veiculos) if (!v.orgId) v.orgId = orgOfUser(v.userId) ?? "";
+  for (const c of data.checkins) if (!c.orgId) c.orgId = orgOfUser(c.userId) ?? "";
+  for (const c of data.consultas) if (!c.orgId) c.orgId = orgOfUser(c.userId) ?? "";
+  for (const w of data.webhooks) if (!w.orgId) w.orgId = orgOfUser(w.userId) ?? "";
+  for (const d of data.webhookDeliveries) if (!d.orgId) d.orgId = orgOfUser(d.userId) ?? "";
+}
+
 function loadDB(): DatabaseSchema {
   const snapshot = readSnapshot();
-  if (snapshot !== null) return deserializeState(snapshot);
+  if (snapshot !== null) {
+    const data = deserializeState(snapshot);
+    applyLegacyOrgMigration(data);
+    return data;
+  }
 
   if (fs.existsSync(legacyFile())) {
     // Corrupção NÃO vira "banco vazio": falhar fechado preserva o arquivo.
     const legacy = deserializeState(fs.readFileSync(legacyFile(), "utf8"));
+    applyLegacyOrgMigration(legacy);
     writeSnapshot(serializeState(legacy));
     archiveLegacyJson();
     return legacy;
@@ -378,26 +479,140 @@ export const db = {
     return user;
   },
 
-  createSession(userId: string, ttlSeconds = 7 * 24 * 60 * 60): string {
+  /** Garante a organização pessoal (admin) do usuário; vincula convites por e-mail. */
+  getOrCreatePersonalOrg(user: StoredUser): StoredOrg {
     const data = loadDB();
+    const org = ensurePersonalOrg(data, user);
+    saveDB(data);
+    return org;
+  },
+
+  listOrgsForUser(userId: string): Array<{ org: StoredOrg; role: OrgRole }> {
+    const data = loadDB();
+    const user = data.users.find((u) => u.id === userId);
+    if (!user) return [];
+    const emailHash = sha256(user.email.trim().toLowerCase());
+    return data.memberships
+      .filter((m) => m.userId === userId || m.emailHash === emailHash)
+      .flatMap((m) => {
+        const org = data.orgs.find((o) => o.id === m.orgId);
+        return org ? [{ org, role: m.role }] : [];
+      });
+  },
+
+  getMembership(orgId: string, userId: string): StoredMembership | null {
+    const data = loadDB();
+    const user = data.users.find((u) => u.id === userId);
+    const emailHash = user ? sha256(user.email.trim().toLowerCase()) : "";
+    return (
+      data.memberships.find(
+        (m) => m.orgId === orgId && (m.userId === userId || (!!emailHash && m.emailHash === emailHash)),
+      ) ?? null
+    );
+  },
+
+  createOrg(ownerId: string, ownerEmail: string, name: string): StoredOrg {
+    const data = loadDB();
+    const org: StoredOrg = {
+      id: randomId("org"),
+      name: name.trim().slice(0, 80) || "Minha frota",
+      createdBy: ownerId,
+      createdAt: new Date().toISOString(),
+    };
+    data.orgs.push(org);
+    data.memberships.push({
+      id: randomId("mem"),
+      orgId: org.id,
+      userId: ownerId,
+      email: ownerEmail,
+      emailHash: sha256(ownerEmail.trim().toLowerCase()),
+      role: "admin",
+      createdAt: new Date().toISOString(),
+    });
+    saveDB(data);
+    return org;
+  },
+
+  addMember(orgId: string, email: string, role: OrgRole): StoredMembership {
+    const data = loadDB();
+    const normalized = email.trim().toLowerCase();
+    const emailHash = sha256(normalized);
+    const linkedUser = data.users.find((u) => u.email === normalized || u.emailHash === emailHash);
+    const existing = data.memberships.find((m) => m.orgId === orgId && m.emailHash === emailHash);
+    if (existing) {
+      existing.role = role;
+      if (linkedUser) existing.userId = linkedUser.id;
+      saveDB(data);
+      return existing;
+    }
+    const record: StoredMembership = {
+      id: randomId("mem"),
+      orgId,
+      userId: linkedUser?.id,
+      email: normalized,
+      emailHash,
+      role,
+      createdAt: new Date().toISOString(),
+    };
+    data.memberships.push(record);
+    saveDB(data);
+    return record;
+  },
+
+  listMembers(orgId: string): StoredMembership[] {
+    return loadDB()
+      .memberships.filter((m) => m.orgId === orgId)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  },
+
+  createSession(userId: string, ttlSeconds = 7 * 24 * 60 * 60, orgId?: string): string {
+    const data = loadDB();
+    const user = data.users.find((u) => u.id === userId);
+    let activeOrgId = orgId;
+    if (user) {
+      const personal = ensurePersonalOrg(data, user);
+      if (!activeOrgId) activeOrgId = personal.id;
+    }
     const token = randomToken();
     data.sessions.push({
       tokenHash: sha256(token),
       userId,
+      orgId: activeOrgId,
       expiresAt: Date.now() + ttlSeconds * 1000,
     });
-    // Limpa sessões expiradas
     data.sessions = data.sessions.filter((s) => s.expiresAt > Date.now());
     saveDB(data);
     return token;
   },
 
   getUserBySessionToken(token: string): StoredUser | null {
+    const ctx = db.getSessionContext(token);
+    return ctx?.user ?? null;
+  },
+
+  getSessionContext(token: string): { user: StoredUser; orgId: string; role: OrgRole } | null {
     const data = loadDB();
     const tokenHash = sha256(token);
     const session = data.sessions.find((s) => s.tokenHash === tokenHash && s.expiresAt > Date.now());
     if (!session) return null;
-    return data.users.find((u) => u.id === session.userId) ?? null;
+    const user = data.users.find((u) => u.id === session.userId);
+    if (!user) return null;
+    ensurePersonalOrg(data, user);
+    const membership =
+      data.memberships.find((m) => m.orgId === session.orgId && (m.userId === user.id || m.emailHash === sha256(user.email.trim().toLowerCase()))) ??
+      data.memberships.find((m) => m.userId === user.id);
+    if (!membership) return null;
+    return { user, orgId: membership.orgId, role: membership.role };
+  },
+
+  setSessionOrg(token: string, orgId: string): boolean {
+    const data = loadDB();
+    const tokenHash = sha256(token);
+    const session = data.sessions.find((s) => s.tokenHash === tokenHash && s.expiresAt > Date.now());
+    if (!session) return false;
+    session.orgId = orgId;
+    saveDB(data);
+    return true;
   },
 
   revokeSession(token: string): void {
@@ -410,6 +625,42 @@ export const db = {
   revokeAllSessions(userId: string): void {
     const data = loadDB();
     data.sessions = data.sessions.filter((s) => s.userId !== userId);
+    saveDB(data);
+  },
+
+  // ── API keys (clientes/agentes externos) ───────────
+  createApiKey(input: Omit<StoredApiKey, "id" | "createdAt" | "lastUsedAt">): StoredApiKey {
+    const data = loadDB();
+    const record: StoredApiKey = { ...input, id: randomId("key"), createdAt: new Date().toISOString() };
+    data.apiKeys.push(record);
+    saveDB(data);
+    return record;
+  },
+
+  getApiKeyByHash(keyHash: string): StoredApiKey | null {
+    return loadDB().apiKeys.find((k) => k.keyHash === keyHash) ?? null;
+  },
+
+  listApiKeys(orgId: string): StoredApiKey[] {
+    return loadDB()
+      .apiKeys.filter((k) => k.orgId === orgId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  },
+
+  revokeApiKey(orgId: string, id: string): boolean {
+    const data = loadDB();
+    const key = data.apiKeys.find((k) => k.id === id && k.orgId === orgId);
+    if (!key) return false;
+    key.active = false;
+    saveDB(data);
+    return true;
+  },
+
+  touchApiKey(id: string): void {
+    const data = loadDB();
+    const key = data.apiKeys.find((k) => k.id === id);
+    if (!key) return;
+    key.lastUsedAt = new Date().toISOString();
     saveDB(data);
   },
 
@@ -459,13 +710,11 @@ export const db = {
     saveDB(data);
   },
 
-  // ── Rate limit (janela fixa) ───────────────────────
+  // ── Rate limit (janela fixa, transacional) ─────────
   consumeRateLimits(rules: { key: string; limit: number; windowMs: number }[]): { allowed: boolean; resetSeconds: number } {
     const data = loadDB();
     const now = Date.now();
     let resetSeconds = 0;
-
-    // Verifica tudo antes de incrementar qualquer regra.
     let allowed = true;
     for (const rule of rules) {
       const current = data.rateLimits[rule.key];
@@ -481,7 +730,6 @@ export const db = {
       saveDB(data);
       return { allowed: false, resetSeconds };
     }
-
     for (const rule of rules) {
       const current = data.rateLimits[rule.key];
       if (!current || current.resetAt < now) {
@@ -492,7 +740,6 @@ export const db = {
       current.count += 1;
       resetSeconds = Math.max(resetSeconds, Math.ceil((current.resetAt - now) / 1000));
     }
-
     for (const [key, value] of Object.entries(data.rateLimits)) {
       if (value.resetAt < now) delete data.rateLimits[key];
     }
@@ -504,111 +751,95 @@ export const db = {
     return `${scope}:${sha256(identifier).slice(0, 24)}`;
   },
 
-  // ── Motoristas (CNH/CIN) ───────────────────────────
-  listMotoristas(userId: string): StoredMotorista[] {
+  // ── Motoristas (CNH/CIN) — escopo: organização ─────
+  listMotoristas(orgId: string): StoredMotorista[] {
     return loadDB()
-      .motoristas.filter((m) => m.userId === userId)
+      .motoristas.filter((m) => m.orgId === orgId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   },
 
   saveMotorista(motorista: Omit<StoredMotorista, "id" | "createdAt">): StoredMotorista {
     const data = loadDB();
-    const record: StoredMotorista = {
-      ...motorista,
-      id: randomId("moto"),
-      createdAt: new Date().toISOString(),
-    };
+    const record: StoredMotorista = { ...motorista, id: randomId("moto"), createdAt: new Date().toISOString() };
     data.motoristas.push(record);
     saveDB(data);
     return record;
   },
 
-  deleteMotorista(userId: string, id: string): boolean {
+  deleteMotorista(orgId: string, id: string): boolean {
     const data = loadDB();
-    const target = data.motoristas.find((m) => m.id === id && m.userId === userId);
+    const target = data.motoristas.find((m) => m.id === id && m.orgId === orgId);
     if (!target) return false;
     data.motoristas = data.motoristas.filter((m) => m.id !== id);
-    data.consultas = data.consultas.filter((c) => !(c.userId === userId && c.payloadHash === target.payloadHash));
+    data.consultas = data.consultas.filter((c) => !(c.orgId === orgId && c.payloadHash === target.payloadHash));
     saveDB(data);
     pruneUnreferencedPhotos(referencedPhotos(data));
     return true;
   },
 
-  // ── Veículos (CRLV-e) ──────────────────────────────
-  listVeiculos(userId: string): StoredVeiculo[] {
+  // ── Veículos (CRLV-e) — escopo: organização ────────
+  listVeiculos(orgId: string): StoredVeiculo[] {
     return loadDB()
-      .veiculos.filter((v) => v.userId === userId)
+      .veiculos.filter((v) => v.orgId === orgId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   },
 
   saveVeiculo(veiculo: Omit<StoredVeiculo, "id" | "createdAt">): StoredVeiculo {
     const data = loadDB();
-    const record: StoredVeiculo = {
-      ...veiculo,
-      id: randomId("veic"),
-      createdAt: new Date().toISOString(),
-    };
+    const record: StoredVeiculo = { ...veiculo, id: randomId("veic"), createdAt: new Date().toISOString() };
     data.veiculos.push(record);
     saveDB(data);
     return record;
   },
 
-  deleteVeiculo(userId: string, id: string): boolean {
+  deleteVeiculo(orgId: string, id: string): boolean {
     const data = loadDB();
-    const target = data.veiculos.find((v) => v.id === id && v.userId === userId);
+    const target = data.veiculos.find((v) => v.id === id && v.orgId === orgId);
     if (!target) return false;
     data.veiculos = data.veiculos.filter((v) => v.id !== id);
-    data.consultas = data.consultas.filter((c) => !(c.userId === userId && c.payloadHash === target.payloadHash));
+    data.consultas = data.consultas.filter((c) => !(c.orgId === orgId && c.payloadHash === target.payloadHash));
     saveDB(data);
     pruneUnreferencedPhotos(referencedPhotos(data));
     return true;
   },
 
-  // ── Check-in / portaria ────────────────────────────
-  listCheckins(userId: string): StoredCheckin[] {
+  // ── Check-in / portaria — escopo: organização ──────
+  listCheckins(orgId: string): StoredCheckin[] {
     return loadDB()
-      .checkins.filter((c) => c.userId === userId)
+      .checkins.filter((c) => c.orgId === orgId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .slice(0, 100);
   },
 
   saveCheckin(checkin: Omit<StoredCheckin, "id" | "createdAt">): StoredCheckin {
     const data = loadDB();
-    const record: StoredCheckin = {
-      ...checkin,
-      id: randomId("ckin"),
-      createdAt: new Date().toISOString(),
-    };
+    const record: StoredCheckin = { ...checkin, id: randomId("ckin"), createdAt: new Date().toISOString() };
     data.checkins.push(record);
     saveDB(data);
     return record;
   },
 
-  // ── Histórico de consultas (auditoria completa) ────
-  listConsultas(userId: string, limit = 50): StoredConsulta[] {
+  // ── Histórico de consultas — escopo: organização ───
+  listConsultas(orgId: string, limit = 50): StoredConsulta[] {
     return loadDB()
-      .consultas.filter((c) => c.userId === userId)
+      .consultas.filter((c) => c.orgId === orgId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .slice(0, Math.min(limit, 200));
   },
 
   saveConsulta(consulta: Omit<StoredConsulta, "id" | "createdAt">): StoredConsulta {
     const data = loadDB();
-    const record: StoredConsulta = {
-      ...consulta,
-      id: randomId("cons"),
-      createdAt: new Date().toISOString(),
-    };
+    const record: StoredConsulta = { ...consulta, id: randomId("cons"), createdAt: new Date().toISOString() };
     data.consultas.push(record);
     const cutoff = Date.now() - retentionDays() * 24 * 60 * 60 * 1000;
     data.consultas = data.consultas.filter((c) => new Date(c.createdAt).getTime() >= cutoff);
-    const perUser = data.consultas.filter((c) => c.userId === record.userId);
-    if (perUser.length > maxConsultasPerUser()) {
+    const perOrg = data.consultas.filter((c) => c.orgId === record.orgId);
+    if (perOrg.length > maxConsultasPerUser()) {
       const excess = new Set(
-        perUser
+        perOrg
           .slice()
           .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-          .slice(0, perUser.length - maxConsultasPerUser())
+          .slice(0, perOrg.length - maxConsultasPerUser())
           .map((c) => c.id),
       );
       data.consultas = data.consultas.filter((c) => !excess.has(c.id));
@@ -618,45 +849,41 @@ export const db = {
     return record;
   },
 
-  // ── Webhooks de saída ──────────────────────────────
-  listWebhooks(userId: string): StoredWebhook[] {
+  // ── Webhooks de saída — escopo: organização ────────
+  listWebhooks(orgId: string): StoredWebhook[] {
     return loadDB()
-      .webhooks.filter((w) => w.userId === userId)
+      .webhooks.filter((w) => w.orgId === orgId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   },
 
   createWebhook(webhook: Omit<StoredWebhook, "id" | "createdAt" | "lastStatus" | "lastDeliveredAt">): StoredWebhook {
     const data = loadDB();
-    const record: StoredWebhook = {
-      ...webhook,
-      id: randomId("whk"),
-      createdAt: new Date().toISOString(),
-    };
+    const record: StoredWebhook = { ...webhook, id: randomId("whk"), createdAt: new Date().toISOString() };
     data.webhooks.push(record);
     saveDB(data);
     return record;
   },
 
-  setWebhookActive(userId: string, id: string, active: boolean): boolean {
+  setWebhookActive(orgId: string, id: string, active: boolean): boolean {
     const data = loadDB();
-    const target = data.webhooks.find((w) => w.id === id && w.userId === userId);
+    const target = data.webhooks.find((w) => w.id === id && w.orgId === orgId);
     if (!target) return false;
     target.active = active;
     saveDB(data);
     return true;
   },
 
-  deleteWebhook(userId: string, id: string): boolean {
+  deleteWebhook(orgId: string, id: string): boolean {
     const data = loadDB();
     const before = data.webhooks.length;
-    data.webhooks = data.webhooks.filter((w) => !(w.id === id && w.userId === userId));
+    data.webhooks = data.webhooks.filter((w) => !(w.id === id && w.orgId === orgId));
     saveDB(data);
     return data.webhooks.length < before;
   },
 
-  touchWebhook(id: string, userId: string, ok: boolean, statusCode?: number): void {
+  touchWebhook(id: string, orgId: string, ok: boolean, statusCode?: number): void {
     const data = loadDB();
-    const target = data.webhooks.find((w) => w.id === id && w.userId === userId);
+    const target = data.webhooks.find((w) => w.id === id && w.orgId === orgId);
     if (!target) return;
     target.lastDeliveredAt = new Date().toISOString();
     target.lastStatus = ok ? statusCode ?? 200 : statusCode ?? 0;
@@ -665,11 +892,7 @@ export const db = {
 
   saveWebhookDelivery(delivery: Omit<StoredWebhookDelivery, "id" | "createdAt">): StoredWebhookDelivery {
     const data = loadDB();
-    const record: StoredWebhookDelivery = {
-      ...delivery,
-      id: randomId("whd"),
-      createdAt: new Date().toISOString(),
-    };
+    const record: StoredWebhookDelivery = { ...delivery, id: randomId("whd"), createdAt: new Date().toISOString() };
     data.webhookDeliveries.push(record);
     if (data.webhookDeliveries.length > 1000) {
       data.webhookDeliveries = data.webhookDeliveries.slice(-1000);
@@ -678,9 +901,9 @@ export const db = {
     return record;
   },
 
-  listWebhookDeliveries(userId: string, limit = 30): StoredWebhookDelivery[] {
+  listWebhookDeliveries(orgId: string, limit = 30): StoredWebhookDelivery[] {
     return loadDB()
-      .webhookDeliveries.filter((d) => d.userId === userId)
+      .webhookDeliveries.filter((d) => d.orgId === orgId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .slice(0, Math.min(limit, 100));
   },
@@ -694,4 +917,8 @@ export type {
   StoredConsulta,
   StoredWebhook,
   StoredWebhookDelivery,
+  StoredOrg,
+  StoredMembership,
+  StoredApiKey,
+  OrgRole,
 };

@@ -26,12 +26,13 @@ function sleep(ms: number): Promise<void> {
 }
 
 export async function dispatchWebhooksForUser(
-  userId: string,
+  orgId: string,
+  actorId: string,
   event: WebhookEvent,
   data: Record<string, unknown>,
 ): Promise<{ attempted: number; delivered: number }> {
   const endpoints = db
-    .listWebhooks(userId)
+    .listWebhooks(orgId)
     .filter((w) => w.active && w.events.includes(event));
 
   let delivered = 0;
@@ -82,7 +83,8 @@ export async function dispatchWebhooksForUser(
     }
 
     db.saveWebhookDelivery({
-      userId,
+      orgId,
+      userId: actorId,
       webhookId: endpoint.id,
       event,
       ok,
@@ -91,7 +93,7 @@ export async function dispatchWebhooksForUser(
       error: ok ? undefined : errorMessage,
       snapshot: rawBody,
     });
-    db.touchWebhook(endpoint.id, userId, ok, statusCode);
+    db.touchWebhook(endpoint.id, orgId, ok, statusCode);
     if (ok) delivered += 1;
   }
 
