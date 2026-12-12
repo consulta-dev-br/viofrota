@@ -204,3 +204,66 @@ describe("multas, sinistros, viagens e checklists", () => {
     expect(run.results[0].result).toBe("matched");
   });
 });
+
+describe("executores adicionais do catálogo", () => {
+  it("A008 combustível incompatível, A032 pressão, A066 conflito, A069 viagem sem finalidade", async () => {
+    const { user, org, vehicle } = await makeVehicle("extras1@mod.com");
+    await db.updateVeiculo(org.id, vehicle.id, { fuelType: "diesel" });
+    await db.saveFuelEntry({
+      orgId: org.id, userId: user.id, vehicleId: vehicle.id, fuelType: "gasolina", liters: 40,
+      totalCents: 24000, fullTank: true, odometerKm: 10100, occurredAt: new Date().toISOString(), source: "manual",
+    });
+    const a008 = await activateAndRun("A008", vehicle.id);
+    expect(a008.results[0].result).toBe("matched");
+
+    await db.saveTire({
+      orgId: org.id, userId: user.id, vehicleId: vehicle.id, serial: "PN-X1", status: "mounted",
+      pressurePsi: 20, recapCount: 0,
+    });
+    const a032 = await activateAndRun("A032", vehicle.id);
+    expect(a032.results[0].result).toBe("matched");
+
+    const s = "2026-12-25T10:00:00.000Z";
+    await db.saveReservation({ orgId: org.id, userId: user.id, vehicleId: vehicle.id, startAt: s, endAt: "2026-12-25T11:00:00.000Z", status: "requested" });
+    await db.saveReservation({ orgId: org.id, userId: user.id, vehicleId: vehicle.id, startAt: "2026-12-25T10:30:00.000Z", endAt: "2026-12-25T11:30:00.000Z", status: "requested" });
+    const a066 = await activateAndRun("A066", vehicle.id);
+    expect(a066.run?.results?.[0]?.result ?? a066.results[0].result).toBe("matched");
+
+    await db.saveTrip({
+      orgId: org.id, userId: user.id, vehicleId: vehicle.id, origin: "Base", destination: "Obra",
+      startedAt: new Date().toISOString(), kmStart: 10100, status: "open",
+    });
+    const a069 = await activateAndRun("A069", vehicle.id);
+    expect(a069.results[0].result).toBe("matched");
+  });
+
+  it("A042 CNH em 5 dias e A053 motorista sem atribuição", async () => {
+    const { user, org } = await makeVehicle("extras2@mod.com");
+    const soon = new Date(Date.now() + 5 * 86_400_000);
+    const valid = `${String(soon.getUTCDate()).padStart(2, "0")}/${String(soon.getUTCMonth() + 1).padStart(2, "0")}/${soon.getUTCFullYear()}`;
+    await db.saveMotorista({
+      orgId: org.id, userId: user.id, nome: "CNH Perto", cpf: "52998224725", dataNascimento: "15/03/1990",
+      documento: "777", tipoDocumento: "cnh", validade: valid, payloadHash: "h-a042",
+    });
+    const a042 = await activateAndRun("A042");
+    expect(a042.results.some((r: { result: string }) => r.result === "matched")).toBe(true);
+    const a053 = await activateAndRun("A053");
+    expect(a053.results.some((r: { result: string; metrics: Record<string, number | null> }) => r.metrics.unassigned_driver === 1)).toBe(true);
+  });
+
+  it("A062 ocorrência vencida e A100 multa sem condutor são escopo org", async () => {
+    const { user, org, vehicle } = await makeVehicle("extras3@mod.com");
+    await db.saveOccurrence({
+      orgId: org.id, userId: user.id, title: "Prazo estourado", category: "Operação", severity: "high",
+      status: "open", dueAt: new Date(Date.now() - 86_400_000).toISOString(),
+    });
+    await db.saveViolation({
+      orgId: org.id, userId: user.id, vehicleId: vehicle.id, authority: "Detran",
+      occurredAt: new Date().toISOString(), amountCents: 10000, status: "open",
+    });
+    const a062 = await activateAndRun("A062");
+    expect(a062.results[0].result).toBe("matched");
+    const a100 = await activateAndRun("A100");
+    expect(a100.results[0].result).toBe("matched");
+  });
+});

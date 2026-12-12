@@ -70,6 +70,37 @@ export const AUTOMATION_TEMPLATES: AutomationTemplate[] = [
   { templateId: "A097", name: "Indicação de condutor próxima", category: "Multas e sinistros", description: "Prazo de indicação vencendo em ≤7 dias.", severity: "high", entity: "org", defaultConditions: [C("violations_indication_due_7d", "gte", 1)] },
   { templateId: "A098", name: "Recurso de multa próximo", category: "Multas e sinistros", description: "Prazo de recurso vencendo em ≤7 dias e em análise.", severity: "medium", entity: "org", defaultConditions: [C("violations_appeal_due_7d", "gte", 1)] },
   { templateId: "A099", name: "Pagamento de multa próximo", category: "Multas e sinistros", description: "Prazo de pagamento vencendo em ≤7 dias e não pago.", severity: "high", entity: "org", defaultConditions: [C("violations_payment_due_7d", "gte", 1)] },
+  { templateId: "A104", name: "Rastreador sem comunicação", category: "Telemetria", description: "Último evento há mais de 30 min (janela esperada).", severity: "medium", entity: "vehicle", defaultConditions: [C("minutes_since_last_telemetry", "gt", 30)] },
+  { templateId: "A105", name: "Velocidade acima do limite", category: "Telemetria", description: "Velocidade máxima em 7 dias acima do limite na condição (km/h).", severity: "high", entity: "vehicle", defaultConditions: [C("max_speed_7d", "gt", 110)] },
+  { templateId: "A111", name: "Falha mecânica via telemetria", category: "Telemetria", description: "Código diagnóstico válido nos últimos 7 dias.", severity: "high", entity: "vehicle", defaultConditions: [C("diagnostic_events_7d", "gte", 1)] },
+  { templateId: "A008", name: "Combustível incompatível", category: "Combustível", description: "Último abastecimento fora do tipo cadastrado para o veículo.", severity: "medium", entity: "vehicle", defaultConditions: [C("fuel_type_mismatch_latest", "eq", 1)] },
+  { templateId: "A013", name: "Abastecimento em ativo indisponível", category: "Combustível", description: "Veículo em manutenção/bloqueado recebeu abastecimento recente.", severity: "high", entity: "vehicle", defaultConditions: [C("fuel_on_unavailable_latest", "eq", 1)] },
+  { templateId: "A022", name: "OS sem movimentação", category: "Manutenção", description: "Ordem aberta há mais de 48h sem conclusão.", severity: "medium", entity: "vehicle", defaultConditions: [C("open_work_order_stale_count", "gte", 1)] },
+  { templateId: "A027", name: "Parada prolongada", category: "Manutenção", description: "OS aberta há mais de 72h.", severity: "medium", entity: "vehicle", defaultConditions: [C("oldest_open_work_order_days", "gt", 3)] },
+  { templateId: "A030", name: "Custo de manutenção elevado", category: "Manutenção", description: "Custo de manutenção por km acima da meta configurada (centavos).", severity: "medium", entity: "vehicle", defaultConditions: [C("maintenance_cost_per_km_cents", "gt", 100), C("distance_km_total", "gte", 300)] },
+  { templateId: "A032", name: "Pressão de pneu fora da faixa", category: "Pneus", description: "Pressão abaixo de 28 ou acima de 44 psi (faixa padrão configurável na condição via métrica).", severity: "high", entity: "vehicle", defaultConditions: [C("tire_pressure_out_of_range", "gte", 1)] },
+  { templateId: "A034", name: "Km do pneu incompatível", category: "Pneus", description: "Montagem registrada acima do hodômetro atual.", severity: "medium", entity: "vehicle", defaultConditions: [C("tire_km_inconsistent_count", "gte", 1)] },
+  { templateId: "A038", name: "Recapagem próxima do limite", category: "Pneus", description: "Pneu com 2+ recapagens montado.", severity: "low", entity: "vehicle", defaultConditions: [C("tire_recap_limit_count", "gte", 1)] },
+  { templateId: "A042", name: "CNH vence em 7 dias", category: "Documentação", description: "0 ≤ dias até o vencimento da CNH ≤7.", severity: "critical", entity: "driver", defaultConditions: [C("days_until_cnh_expiry", "lte", 7), C("days_until_cnh_expiry", "gte", 0)] },
+  { templateId: "A046", name: "IPVA próximo", category: "Documentação", description: "IPVA vencendo em ≤7 dias.", severity: "high", entity: "vehicle", defaultConditions: [C("days_until_ipva_expiry", "lte", 7), C("days_until_ipva_expiry", "gte", 0)] },
+  { templateId: "A048", name: "Locação próxima do término", category: "Documentação", description: "Contrato de locação vencendo em ≤60 dias.", severity: "medium", entity: "vehicle", defaultConditions: [C("days_until_lease_expiry", "lte", 60), C("days_until_lease_expiry", "gte", 0)] },
+  { templateId: "A049", name: "Inspeção obrigatória vencida", category: "Documentação", description: "Inspeção cadastrada expirada.", severity: "high", entity: "vehicle", defaultConditions: [C("days_until_inspection_expiry", "lt", 0)] },
+  { templateId: "A051", name: "Certificação próxima", category: "Documentação", description: "Certificação/treinamento do motorista vencendo em ≤30 dias.", severity: "medium", entity: "driver", defaultConditions: [C("days_until_cert_expiry", "lte", 30), C("days_until_cert_expiry", "gte", 0)] },
+  { templateId: "A053", name: "Motorista sem atribuição", category: "Motoristas", description: "Condutor cadastrado sem veículo atribuído.", severity: "low", entity: "driver", defaultConditions: [C("unassigned_driver", "eq", 1)] },
+  { templateId: "A059", name: "Termo não assinado", category: "Motoristas", description: "Termo obrigatório (documento) ausente para o motorista.", severity: "medium", entity: "driver", defaultConditions: [C("driver_term_missing", "eq", 1)] },
+  { templateId: "A062", name: "Pendência não respondida", category: "Motoristas", description: "Ocorrências com prazo vencido e ainda abertas.", severity: "high", entity: "org", defaultConditions: [C("overdue_occurrences", "gte", 1)] },
+  { templateId: "A066", name: "Conflito de reserva", category: "Utilização", description: "Reservas sobrepostas para o mesmo veículo.", severity: "medium", entity: "vehicle", defaultConditions: [C("reservation_conflicts", "gte", 1)] },
+  { templateId: "A069", name: "Viagem sem finalidade", category: "Utilização", description: "Viagem sem motivo/finalidade registrado.", severity: "low", entity: "vehicle", defaultConditions: [C("trips_without_purpose", "gte", 1)] },
+  { templateId: "A070", name: "Viagem sem centro de custo", category: "Utilização", description: "Viagem sem centro de custo obrigatório.", severity: "low", entity: "vehicle", defaultConditions: [C("trips_without_cost_center", "gte", 1)] },
+  { templateId: "A087", name: "Competência inconsistente", category: "Financeiro", description: "Despesa cuja competência difere do mês de lançamento.", severity: "medium", entity: "vehicle", defaultConditions: [C("expense_competence_mismatch", "gte", 1)] },
+  { templateId: "A089", name: "Custo fixo em veículo ocioso", category: "Financeiro", description: "Ocioso ≥7 dias com custo fixo (seguro/licenciamento) no mês.", severity: "medium", entity: "vehicle", defaultConditions: [C("days_since_last_use", "gte", 7), C("idle_fixed_cost_cents", "gt", 0)] },
+  { templateId: "A090", name: "Reajuste de contrato próximo", category: "Financeiro", description: "Documento de contrato/reajuste vencendo em ≤30 dias.", severity: "medium", entity: "vehicle", defaultConditions: [C("days_until_contract_expiry", "lte", 30), C("days_until_contract_expiry", "gte", 0)] },
+  { templateId: "A095", name: "Renovação planejada", category: "Financeiro", description: "Veículo com 8+ anos (horizonte de troca a avaliar).", severity: "low", entity: "vehicle", defaultConditions: [C("vehicle_age_years", "gte", 8)] },
+  { templateId: "A100", name: "Infração sem condutor", category: "Multas e sinistros", description: "Multas sem identificação do condutor.", severity: "medium", entity: "org", defaultConditions: [C("violations_without_driver", "gte", 1)] },
+  { templateId: "A103", name: "Sinistro sem atualização", category: "Multas e sinistros", description: "Sinistro aberto há mais de 72h.", severity: "medium", entity: "vehicle", defaultConditions: [C("stale_incidents", "gte", 1)] },
+  { templateId: "A108", name: "Utilização fora de horário", category: "Telemetria", description: "Eventos de telemetria fora da janela 06h–22h em 7 dias.", severity: "low", entity: "vehicle", defaultConditions: [C("telemetry_out_of_hours_7d", "gte", 1)] },
+  { templateId: "A113", name: "Integração de telemetria atrasada", category: "Qualidade", description: "Veículos com último evento há mais de 24h (havendo eventos).", severity: "medium", entity: "org", defaultConditions: [C("telemetry_stale_vehicles", "gte", 1)] },
+  { templateId: "A115", name: "Cadastro incompleto", category: "Qualidade", description: "Veículos sem campos obrigatórios (placa/renavam/marca/proprietário).", severity: "low", entity: "org", defaultConditions: [C("incomplete_vehicles", "gte", 1)] },
 ];
 
 export class AutomationError extends Error {
@@ -276,6 +307,66 @@ async function vehicleMetrics(
   metrics.minutes_until_next_reservation = upcoming.length ? Math.min(...upcoming) : null;
   metrics.overdue_reservations = reservations.filter((r) => r.status === "approved" && new Date(r.endAt).getTime() < now).length;
 
+  // Extras por veículo (A008/A013/A022/A027/A030/A032/A034/A038/A046/A048/A049/A062/A066/A069/A070/A087/A089/A090/A095/A103)
+  const latestFuel = byDate[byDate.length - 1];
+  metrics.fuel_type_mismatch_latest =
+    latestFuel && vehicle.fuelType ? (latestFuel.fuelType.toLowerCase() !== vehicle.fuelType.toLowerCase() ? 1 : 0) : null;
+  metrics.fuel_on_unavailable_latest =
+    latestFuel && ["maintenance", "blocked"].includes(vehicle.status ?? "") ? 1 : 0;
+  const openOrders = orders.filter((w) => ["draft", "pending_approval", "approved", "in_progress", "awaiting_check"].includes(w.status));
+  metrics.open_work_order_stale_count = openOrders.filter((w) => now - new Date(w.openedAt).getTime() > 48 * 3_600_000).length;
+  metrics.oldest_open_work_order_days = openOrders.length
+    ? Math.floor((now - Math.min(...openOrders.map((w) => new Date(w.openedAt).getTime()))) / 86_400_000)
+    : 0;
+  const maintExpenses = expenses.filter((e) => /manuten/i.test(e.category));
+  metrics.maintenance_cost_per_km_cents =
+    totalDistance > 0 && maintExpenses.length ? maintExpenses.reduce((s, e) => s + e.amountCents, 0) / totalDistance : null;
+  metrics.tire_pressure_out_of_range = tires.filter((x) => x.pressurePsi != null && (x.pressurePsi < 28 || x.pressurePsi > 44)).length;
+  metrics.tire_km_inconsistent_count = tires.filter((x) => x.mountedAtKm != null && x.mountedAtKm > (vehicle.odometerKm ?? 0)).length;
+  metrics.tire_recap_limit_count = tires.filter((x) => x.recapCount >= 2).length;
+  metrics.days_until_ipva_expiry = minDaysFor(["ipva"]);
+  metrics.days_until_lease_expiry = minDaysFor(["locação", "locacao"]);
+  metrics.days_until_inspection_expiry = minDaysFor(["inspeção", "inspecao", "vistoria"]);
+  metrics.days_until_contract_expiry = minDaysFor(["contrato", "reajuste"]);
+  const allReservations = (await db.listReservations(orgId)).filter((r) => r.vehicleId === vehicle.id && ["requested", "approved"].includes(r.status));
+  let conflicts = 0;
+  for (let i = 0; i < allReservations.length; i++) {
+    for (let j = i + 1; j < allReservations.length; j++) {
+      const a = allReservations[i], b = allReservations[j];
+      if (Date.parse(a.startAt) < Date.parse(b.endAt) && Date.parse(b.startAt) < Date.parse(a.endAt)) conflicts++;
+    }
+  }
+  metrics.reservation_conflicts = conflicts;
+  const vehicleTrips = (await db.listTrips(orgId)).filter((t) => t.vehicleId === vehicle.id);
+  metrics.trips_without_purpose = vehicleTrips.filter((t) => !t.purpose?.trim()).length;
+  metrics.trips_without_cost_center = vehicleTrips.filter((t) => !t.costCenter?.trim()).length;
+  metrics.expense_competence_mismatch = expenses.filter((e) => e.competence !== e.createdAt.slice(0, 7)).length;
+  metrics.idle_fixed_cost_cents = expenses
+    .filter((e) => /seguro|licenc/i.test(e.category))
+    .reduce((s, e) => s + e.amountCents, 0);
+  const year = vehicle.anoFabricacao ? Number.parseInt(vehicle.anoFabricacao.slice(0, 4), 10) : NaN;
+  metrics.vehicle_age_years = Number.isFinite(year) ? new Date().getUTCFullYear() - year : null;
+  metrics.stale_incidents = (await db.listIncidents(orgId)).filter(
+    (inc) => inc.vehicleId === vehicle.id && inc.status !== "closed" && now - new Date(inc.createdAt).getTime() > 72 * 3_600_000,
+  ).length;
+  metrics.telemetry_out_of_hours_7d = (await db.listTelemetryEvents(orgId, vehicle.id))
+    .filter((e) => now - new Date(e.occurredAt).getTime() <= 7 * 86_400_000)
+    .filter((e) => {
+      const h = new Date(e.occurredAt).getUTCHours();
+      return h < 6 || h >= 22;
+    }).length;
+
+  // Telemetria (A104/A105/A111)
+  const telemetry = await db.listTelemetryEvents(orgId, vehicle.id);
+  const lastTele = telemetry[0];
+  metrics.minutes_since_last_telemetry = lastTele
+    ? Math.floor((now - new Date(lastTele.occurredAt).getTime()) / 60_000)
+    : null;
+  const last7d = telemetry.filter((e) => now - new Date(e.occurredAt).getTime() <= 7 * 86_400_000);
+  const speeds = last7d.map((e) => e.speedKmh).filter((v): v is number => v != null);
+  metrics.max_speed_7d = speeds.length ? Math.max(...speeds) : null;
+  metrics.diagnostic_events_7d = last7d.filter((e) => e.diagnosticCode).length;
+
   // Checklist (A075)
   const checklists = (await db.listChecklists(orgId)).filter((c) => c.vehicleId === vehicle.id);
   metrics.latest_checklist_critical_failures = checklists.length ? checklists[0].criticalFailures : null;
@@ -312,6 +403,24 @@ async function orgMetrics(orgId: string): Promise<Record<string, number | null>>
     violations_indication_due_7d: violations.filter((v) => v.status === "open" && dueWithin7(v.deadlineIndication)).length,
     violations_appeal_due_7d: violations.filter((v) => v.status === "appealed" && dueWithin7(v.deadlineAppeal)).length,
     violations_payment_due_7d: violations.filter((v) => !["paid", "cancelled"].includes(v.status) && dueWithin7(v.deadlinePayment)).length,
+    violations_without_driver: violations.filter((v) => !v.driverId).length,
+    overdue_occurrences: (await db.listOccurrences(orgId)).filter(
+      (o) => o.dueAt && new Date(o.dueAt).getTime() < Date.now() && !["resolved", "discarded"].includes(o.status),
+    ).length,
+    incomplete_vehicles: vehicles.filter((v) => !v.placa || !v.renavam || !v.marcaModelo || !v.proprietario).length,
+    telemetry_stale_vehicles: await (async () => {
+      const events = await db.listTelemetryEvents(orgId);
+      if (!events.length) return null;
+      const latestByVehicle = new Map<string, number>();
+      for (const e of events) {
+        const t = new Date(e.occurredAt).getTime();
+        if (!latestByVehicle.has(e.vehicleId) || t > latestByVehicle.get(e.vehicleId)!) latestByVehicle.set(e.vehicleId, t);
+      }
+      return vehicles.filter((v) => {
+        const last = latestByVehicle.get(v.id);
+        return last === undefined || Date.now() - last > 86_400_000;
+      }).length;
+    })(),
   };
 }
 
@@ -373,11 +482,25 @@ export async function runAutomation(
       const infractions = (await db.listViolations(ctx.orgId)).filter(
         (v) => v.driverId === driver.id && v.status !== "cancelled" && new Date(v.occurredAt).getTime() >= since90,
       ).length;
+      const driverDocs = (await db.listFleetDocuments(ctx.orgId)).filter(
+        (d) => d.holderType === "driver" && d.holderId === driver.id,
+      );
+      let certDays: number | null = null;
+      for (const d of driverDocs.filter((x) => /certif|curso|treinamento/i.test(x.kind))) {
+        const date = parseDate(d.validUntil);
+        if (!date) continue;
+        const days = daysBetween(new Date(), date);
+        certDays = certDays === null ? days : Math.min(certDays, days);
+      }
+      const assigned = (await db.listVeiculos(ctx.orgId)).some((v) => v.motoristaId === driver.id);
       entities.push({
         id: driver.id,
         metrics: {
           days_until_cnh_expiry: expiry ? daysBetween(new Date(), expiry) : null,
           infractions_90d: infractions,
+          days_until_cert_expiry: certDays,
+          unassigned_driver: assigned ? 0 : 1,
+          driver_term_missing: driverDocs.some((d) => /termo/i.test(d.kind)) ? 0 : 1,
         },
       });
     }

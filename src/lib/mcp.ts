@@ -154,6 +154,18 @@ const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: "viofrota.telemetry_latest",
+    description: "Última posição conhecida por veículo (telemetria), com idade do dado em minutos.",
+    scope: "frota:read",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "viofrota.billing_summary",
+    description: "Resumo de faturamento da organização: faturas, cobrado, pago, créditos e saldo em centavos.",
+    scope: "billing:manage",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
     name: "viofrota.render_consulta_card",
     description: "Devolve uma superfície A2UI (cartão) de uma consulta, para o host renderizar na interface do agente.",
     scope: "consultas:read",
@@ -418,6 +430,29 @@ async function callTool(ctx: ActorContext, name: string, args: Record<string, un
         vehicleId: typeof args.vehicle_id === "string" ? args.vehicle_id : undefined,
       });
       return { success: true, ocorrencia: occ };
+    }
+
+    case "viofrota.telemetry_latest": {
+      const events = await db.listTelemetryEvents(ctx.orgId);
+      const byVehicle = new Map<string, (typeof events)[number]>();
+      for (const e of events) if (!byVehicle.has(e.vehicleId)) byVehicle.set(e.vehicleId, e);
+      const now = Date.now();
+      return {
+        latest: [...byVehicle.values()].map((e) => ({
+          ...e,
+          staleMinutes: Math.floor((now - new Date(e.occurredAt).getTime()) / 60_000),
+        })),
+      };
+    }
+
+    case "viofrota.billing_summary": {
+      const subscriptions = await db.listSubscriptions(ctx.orgId);
+      const entries = await db.listBillingEntries(ctx.orgId);
+      const sum = (type: string) => entries.filter((e) => e.type === type).reduce((s, e) => s + e.amountCents, 0);
+      const charged = sum("charge");
+      const paid = sum("payment");
+      const credits = sum("credit");
+      return { subscriptions, entries, summary: { chargedCents: charged, paidCents: paid, creditsCents: credits, balanceCents: charged - paid - credits } };
     }
 
     case "viofrota.render_consulta_card": {

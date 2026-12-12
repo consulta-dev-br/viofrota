@@ -18,6 +18,8 @@ const NAV = [
   { href: "/dashboard/automacoes", label: "Automações" },
   { href: "/dashboard/oficina", label: "Oficina" },
   { href: "/dashboard/multas", label: "Multas" },
+  { href: "/dashboard/rastreamento", label: "Rastreamento" },
+  { href: "/dashboard/faturamento", label: "Faturamento" },
   { href: "/dashboard/vencimentos", label: "Vencimentos" },
   { href: "/dashboard/equipe", label: "Equipe" },
   { href: "/dashboard/api-keys", label: "Chaves API" },

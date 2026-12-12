@@ -87,6 +87,7 @@ interface StoredMotorista {
   categoria?: string;
   validade?: string;
   payloadHash: string;
+  phone?: string;
   photoFile?: string;
   templateName?: string;
   createdAt: string;
@@ -446,6 +447,69 @@ interface StoredChecklistEntry {
   createdAt: string;
 }
 
+interface StoredTelemetryEvent {
+  id: string;
+  orgId: string;
+  userId: string;
+  vehicleId: string;
+  deviceId: string;
+  occurredAt: string;
+  receivedAt: string;
+  lat: number;
+  lng: number;
+  speedKmh?: number | null;
+  ignition?: boolean | null;
+  odometerKm?: number | null;
+  diagnosticCode?: string;
+  externalId?: string;
+  createdAt: string;
+}
+
+interface StoredWhatsappMessage {
+  id: string;
+  orgId: string;
+  fromNumber: string;
+  direction: "in" | "out";
+  text: string;
+  messageId?: string;
+  status: string;
+  createdAt: string;
+}
+
+interface StoredWhatsappSession {
+  id: string;
+  orgId: string;
+  phone: string;
+  vehicleId?: string;
+  pendingJson: string;
+  updatedAt: string;
+}
+
+interface StoredSubscription {
+  id: string;
+  orgId: string;
+  plan: string;
+  periodStart: string;
+  periodEnd: string;
+  pricePerVehicleCents: number;
+  activeVehicles: number;
+  amountCents: number;
+  status: string;
+  createdAt: string;
+}
+
+interface StoredBillingEntry {
+  id: string;
+  orgId: string;
+  userId: string;
+  subscriptionId: string;
+  type: string;
+  amountCents: number;
+  occurredAt: string;
+  externalRef?: string;
+  createdAt: string;
+}
+
 interface DatabaseSchema {
   users: StoredUser[];
   otps: StoredOtp[];
@@ -477,6 +541,11 @@ interface DatabaseSchema {
   incidents: StoredIncident[];
   trips: StoredTrip[];
   checklistEntries: StoredChecklistEntry[];
+  telemetryEvents: StoredTelemetryEvent[];
+  whatsappMessages: StoredWhatsappMessage[];
+  whatsappSessions: StoredWhatsappSession[];
+  subscriptions: StoredSubscription[];
+  billingEntries: StoredBillingEntry[];
 }
 
 const EMPTY: DatabaseSchema = {
@@ -510,6 +579,11 @@ const EMPTY: DatabaseSchema = {
   incidents: [],
   trips: [],
   checklistEntries: [],
+  telemetryEvents: [],
+  whatsappMessages: [],
+  whatsappSessions: [],
+  subscriptions: [],
+  billingEntries: [],
 };
 
 function dataDir(): string {
@@ -573,6 +647,7 @@ const ROW_COLLECTIONS = [
   "occurrences", "reservations", "automations", "automationRuns",
   "tires", "tireMovements", "inventoryItems", "stockMovements",
   "violations", "incidents", "trips", "checklistEntries",
+  "telemetryEvents", "whatsappMessages", "whatsappSessions", "subscriptions", "billingEntries",
 ] as const;
 
 function rowKeyOf(collection: string, record: Record<string, unknown>): string {
@@ -671,7 +746,7 @@ function dec(obj: Record<string, unknown>, key: string): void {
 function deserializeState(serialized: string): DatabaseSchema {
   const parsed = JSON.parse(serialized) as Partial<DatabaseSchema>;
   const merged: DatabaseSchema = { ...structuredClone(EMPTY), ...parsed };
-  for (const key of ["users", "otps", "sessions", "motoristas", "veiculos", "checkins", "consultas", "webhooks", "webhookDeliveries", "orgs", "memberships", "apiKeys", "fuelEntries", "expenses", "fleetDocuments", "maintenancePlans", "workOrders", "occurrences", "reservations", "automations", "automationRuns", "tires", "tireMovements", "inventoryItems", "stockMovements", "violations", "incidents", "trips", "checklistEntries"] as const) {
+  for (const key of ["users", "otps", "sessions", "motoristas", "veiculos", "checkins", "consultas", "webhooks", "webhookDeliveries", "orgs", "memberships", "apiKeys", "fuelEntries", "expenses", "fleetDocuments", "maintenancePlans", "workOrders", "occurrences", "reservations", "automations", "automationRuns", "tires", "tireMovements", "inventoryItems", "stockMovements", "violations", "incidents", "trips", "checklistEntries", "telemetryEvents", "whatsappMessages", "whatsappSessions", "subscriptions", "billingEntries"] as const) {
     if (!Array.isArray(merged[key])) throw new Error(`Banco inválido: coleção ${key} ausente`);
   }
   if (!merged.rateLimits || typeof merged.rateLimits !== "object" || Array.isArray(merged.rateLimits)) {
@@ -711,6 +786,7 @@ function deserializeState(serialized: string): DatabaseSchema {
     dec(tr as unknown as Record<string, unknown>, "destination");
     dec(tr as unknown as Record<string, unknown>, "purpose");
   }
+  for (const m of merged.whatsappMessages ?? []) dec(m as unknown as Record<string, unknown>, "text");
   for (const mem of merged.memberships) {
     dec(mem as unknown as Record<string, unknown>, "email");
   }
@@ -733,7 +809,7 @@ function encryptRecord(collection: string, record: Record<string, unknown>): voi
     record.emailHash = sha256(String(record.email ?? "").trim().toLowerCase());
     enc(record, "email");
   } else if (collection === "motoristas") {
-    enc(record, "nome"); enc(record, "cpf"); enc(record, "dataNascimento"); enc(record, "documento");
+    enc(record, "nome"); enc(record, "cpf"); enc(record, "dataNascimento"); enc(record, "documento"); enc(record, "phone");
   } else if (collection === "veiculos") {
     enc(record, "placa"); enc(record, "renavam"); enc(record, "chassi"); enc(record, "proprietario");
   } else if (collection === "checkins") {
@@ -759,12 +835,14 @@ function encryptRecord(collection: string, record: Record<string, unknown>): voi
     enc(record, "location");
   } else if (collection === "trips") {
     enc(record, "origin"); enc(record, "destination"); enc(record, "purpose");
+  } else if (collection === "whatsappMessages") {
+    enc(record, "text");
   }
 }
 
 function decryptRecord(collection: string, record: Record<string, unknown>): void {
   if (collection === "users" || collection === "memberships") dec(record, "email");
-  else if (collection === "motoristas") { dec(record, "nome"); dec(record, "cpf"); dec(record, "dataNascimento"); dec(record, "documento"); }
+  else if (collection === "motoristas") { dec(record, "nome"); dec(record, "cpf"); dec(record, "dataNascimento"); dec(record, "documento"); dec(record, "phone"); }
   else if (collection === "veiculos") { dec(record, "placa"); dec(record, "renavam"); dec(record, "chassi"); dec(record, "proprietario"); }
   else if (collection === "checkins") { dec(record, "nome"); dec(record, "documento"); }
   else if (collection === "consultas") {
@@ -779,6 +857,7 @@ function decryptRecord(collection: string, record: Record<string, unknown>): voi
   else if (collection === "incidents") { dec(record, "description"); }
   else if (collection === "violations") { dec(record, "location"); }
   else if (collection === "trips") { dec(record, "origin"); dec(record, "destination"); dec(record, "purpose"); }
+  else if (collection === "whatsappMessages") { dec(record, "text"); }
 }
 
 function flattenState(data: DatabaseSchema): StateRow[] {
@@ -1804,6 +1883,129 @@ export const db = {
     return record;
   },
 
+  // ── Telemetria ───────────────────────────────────────
+  async listTelemetryEvents(orgId: string, vehicleId?: string): Promise<StoredTelemetryEvent[]> {
+    return (await loadDB())
+      .telemetryEvents.filter((e) => e.orgId === orgId && (!vehicleId || e.vehicleId === vehicleId))
+      .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
+      .slice(0, 500);
+  },
+
+  async saveTelemetryEvent(ev: Omit<StoredTelemetryEvent, "id" | "createdAt">): Promise<StoredTelemetryEvent> {
+    const data = await loadDB();
+    const record: StoredTelemetryEvent = { ...ev, id: randomId("tele"), createdAt: new Date().toISOString() };
+    data.telemetryEvents.push(record);
+    await saveDB(data);
+    return record;
+  },
+
+  async findTelemetryByExternalId(orgId: string, externalId: string): Promise<StoredTelemetryEvent | null> {
+    return (await loadDB()).telemetryEvents.find((e) => e.orgId === orgId && e.externalId === externalId) ?? null;
+  },
+
+  // ── WhatsApp (sandbox) ───────────────────────────────
+  async listWhatsappMessages(orgId: string, limit = 50): Promise<StoredWhatsappMessage[]> {
+    return (await loadDB())
+      .whatsappMessages.filter((m) => m.orgId === orgId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, limit);
+  },
+
+  async findWhatsappByMessageId(orgId: string, messageId: string): Promise<StoredWhatsappMessage | null> {
+    return (await loadDB()).whatsappMessages.find((m) => m.orgId === orgId && m.messageId === messageId) ?? null;
+  },
+
+  async saveWhatsappMessage(msg: Omit<StoredWhatsappMessage, "id" | "createdAt">): Promise<StoredWhatsappMessage> {
+    const data = await loadDB();
+    const record: StoredWhatsappMessage = { ...msg, id: randomId("wpp"), createdAt: new Date().toISOString() };
+    data.whatsappMessages.push(record);
+    await saveDB(data);
+    return record;
+  },
+
+  async getWhatsappSession(orgId: string, phone: string): Promise<StoredWhatsappSession | null> {
+    return (await loadDB()).whatsappSessions.find((s) => s.orgId === orgId && s.phone === phone) ?? null;
+  },
+
+  async saveWhatsappSession(session: Omit<StoredWhatsappSession, "id" | "updatedAt">): Promise<StoredWhatsappSession> {
+    const data = await loadDB();
+    const existing = data.whatsappSessions.find((s) => s.orgId === session.orgId && s.phone === session.phone);
+    if (existing) {
+      existing.vehicleId = session.vehicleId;
+      existing.pendingJson = session.pendingJson;
+      existing.updatedAt = new Date().toISOString();
+      await saveDB(data);
+      return existing;
+    }
+    const record: StoredWhatsappSession = { ...session, id: randomId("wpps"), updatedAt: new Date().toISOString() };
+    data.whatsappSessions.push(record);
+    await saveDB(data);
+    return record;
+  },
+
+  async deleteWhatsappSession(orgId: string, phone: string): Promise<void> {
+    const data = await loadDB();
+    data.whatsappSessions = data.whatsappSessions.filter((s) => !(s.orgId === orgId && s.phone === phone));
+    await saveDB(data);
+  },
+
+  async findMotoristaByPhone(phone: string): Promise<StoredMotorista | null> {
+    const digits = phone.replace(/\D/g, "");
+    if (!digits) return null;
+    return (await loadDB()).motoristas.find((m) => m.phone && m.phone.replace(/\D/g, "").endsWith(digits.slice(-8))) ?? null;
+  },
+
+  async updateMotoristaPhone(orgId: string, id: string, phone: string): Promise<StoredMotorista | null> {
+    const data = await loadDB();
+    const target = data.motoristas.find((m) => m.id === id && m.orgId === orgId);
+    if (!target) return null;
+    target.phone = phone;
+    await saveDB(data);
+    return target;
+  },
+
+  // ── Billing (assinatura por veículo ativo) ───────────
+  async listSubscriptions(orgId: string): Promise<StoredSubscription[]> {
+    return (await loadDB())
+      .subscriptions.filter((s) => s.orgId === orgId)
+      .sort((a, b) => b.periodStart.localeCompare(a.periodStart));
+  },
+
+  async saveSubscription(sub: Omit<StoredSubscription, "id" | "createdAt">): Promise<StoredSubscription> {
+    const data = await loadDB();
+    const record: StoredSubscription = { ...sub, id: randomId("sub"), createdAt: new Date().toISOString() };
+    data.subscriptions.push(record);
+    await saveDB(data);
+    return record;
+  },
+
+  async updateSubscriptionStatus(orgId: string, id: string, status: string): Promise<StoredSubscription | null> {
+    const data = await loadDB();
+    const target = data.subscriptions.find((s) => s.id === id && s.orgId === orgId);
+    if (!target) return null;
+    target.status = status;
+    await saveDB(data);
+    return target;
+  },
+
+  async listBillingEntries(orgId: string): Promise<StoredBillingEntry[]> {
+    return (await loadDB())
+      .billingEntries.filter((e) => e.orgId === orgId)
+      .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+  },
+
+  async saveBillingEntry(entry: Omit<StoredBillingEntry, "id" | "createdAt">): Promise<StoredBillingEntry> {
+    const data = await loadDB();
+    const record: StoredBillingEntry = { ...entry, id: randomId("bill"), createdAt: new Date().toISOString() };
+    data.billingEntries.push(record);
+    await saveDB(data);
+    return record;
+  },
+
+  async findBillingEntryByRef(orgId: string, externalRef: string): Promise<StoredBillingEntry | null> {
+    return (await loadDB()).billingEntries.find((e) => e.orgId === orgId && e.externalRef === externalRef) ?? null;
+  },
+
   // ── Webhooks de saída — escopo: organização ────────
   async listWebhooks(orgId: string): Promise<StoredWebhook[]> {
     return (await loadDB())
@@ -1917,4 +2119,9 @@ export type {
   StoredIncident,
   StoredTrip,
   StoredChecklistEntry,
+  StoredTelemetryEvent,
+  StoredWhatsappMessage,
+  StoredWhatsappSession,
+  StoredSubscription,
+  StoredBillingEntry,
 };

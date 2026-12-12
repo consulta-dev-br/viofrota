@@ -4,6 +4,7 @@ import { validateMotorista } from "@/lib/rules";
 import { toStringFields } from "@/lib/audit";
 import { apiResponse, errorResponse, readJson } from "@/lib/request-security";
 import { motoristaSchema } from "@/lib/schemas";
+import { z } from "zod";
 import { assertCanWrite, assertScope, requireUser, type ActorContext } from "@/lib/require-user";
 import { sha256 } from "@/lib/security";
 import { savePhoto } from "@/lib/photos";
@@ -129,6 +130,21 @@ export async function POST(request: Request) {
       });
       return apiResponse({ success: false, error: error.message, code: error.code }, { status: 502 });
     }
+    return errorResponse(error);
+  }
+}
+
+const phonePatchSchema = z.object({ id: z.string().min(1), phone: z.string().trim().min(8).max(20) });
+
+export async function PATCH(request: Request) {
+  try {
+    const user = await requireUser(request);
+    assertCanWrite(user);
+    assertScope(user, "motoristas:write");
+    const { id, phone } = await readJson(request, phonePatchSchema);
+    const updated = await db.updateMotoristaPhone(user.orgId, id, phone);
+    return apiResponse({ success: !!updated, motorista: updated ?? null }, { status: updated ? 200 : 404 });
+  } catch (error) {
     return errorResponse(error);
   }
 }
