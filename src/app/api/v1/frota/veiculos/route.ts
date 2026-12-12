@@ -44,6 +44,10 @@ export async function POST(request: Request) {
       fuelType: body.fuelType,
       branch: body.branch,
       costCenter: body.costCenter,
+      engineHours: body.engineHours,
+      requiredCategory: body.requiredCategory,
+      baseLat: body.baseLat,
+      baseLng: body.baseLng,
     });
     return apiResponse({ success: true, veiculo: record }, { status: 201 });
   } catch (error) {

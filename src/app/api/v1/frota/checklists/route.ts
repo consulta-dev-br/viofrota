@@ -31,6 +31,7 @@ export async function POST(request: Request) {
       version: body.version,
       answersJson: JSON.stringify(body.answers),
       criticalFailures,
+      photoFile: body.hasPhoto ? "present" : undefined,
     });
     return apiResponse(
       { success: true, checklist: record, blockedWithdrawal: criticalFailures > 0 },

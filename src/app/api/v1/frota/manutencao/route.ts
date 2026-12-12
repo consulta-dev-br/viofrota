@@ -65,6 +65,10 @@ export async function POST(request: Request) {
       budgetCents: wo.budgetCents ?? null,
       odometerKm: wo.odometerKm ?? null,
       dueAt: wo.dueAt,
+      kind: wo.kind ?? "corrective",
+      actualCostCents: wo.actualCostCents ?? null,
+      hasReceipt: wo.hasReceipt ?? false,
+      component: wo.component,
       openedAt: new Date().toISOString(),
       closedAt: null,
     });

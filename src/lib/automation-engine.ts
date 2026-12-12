@@ -101,6 +101,51 @@ export const AUTOMATION_TEMPLATES: AutomationTemplate[] = [
   { templateId: "A108", name: "Utilização fora de horário", category: "Telemetria", description: "Eventos de telemetria fora da janela 06h–22h em 7 dias.", severity: "low", entity: "vehicle", defaultConditions: [C("telemetry_out_of_hours_7d", "gte", 1)] },
   { templateId: "A113", name: "Integração de telemetria atrasada", category: "Qualidade", description: "Veículos com último evento há mais de 24h (havendo eventos).", severity: "medium", entity: "org", defaultConditions: [C("telemetry_stale_vehicles", "gte", 1)] },
   { templateId: "A115", name: "Cadastro incompleto", category: "Qualidade", description: "Veículos sem campos obrigatórios (placa/renavam/marca/proprietário).", severity: "low", entity: "org", defaultConditions: [C("incomplete_vehicles", "gte", 1)] },
+  { templateId: "A003", name: "Preço acima da referência", category: "Combustível", description: "Preço efetivo do último abastecimento acima da referência configurada na condição (centavos/L).", severity: "medium", entity: "vehicle", defaultConditions: [C("fuel_price_latest_cents_per_liter", "gt", 700)] },
+  { templateId: "A009", name: "Abastecimento fora do horário", category: "Combustível", description: "Abastecimento fora da janela 06h–22h (UTC) nos últimos 30 dias.", severity: "low", entity: "vehicle", defaultConditions: [C("fuel_out_of_hours_count", "gte", 1)] },
+  { templateId: "A010", name: "Abastecimento fora da região", category: "Combustível", description: "Posto informado fora da filial/região do veículo.", severity: "low", entity: "vehicle", defaultConditions: [C("fuel_outside_region_count", "gte", 1)] },
+  { templateId: "A014", name: "Comprovante divergente", category: "Combustível", description: "Total do comprovante difere do lançamento em mais de R$0,01.", severity: "medium", entity: "vehicle", defaultConditions: [C("fuel_receipt_mismatch_count", "gte", 1)] },
+  { templateId: "A015", name: "Taxas de cartão combustível", category: "Combustível", description: "Taxa adicional registrada em abastecimento no mês.", severity: "low", entity: "vehicle", defaultConditions: [C("fuel_card_fees_cents", "gt", 0)] },
+  { templateId: "A020", name: "Manutenção por horímetro", category: "Manutenção", description: "Horas restantes para o plano por horímetro ≤20 e ≥0.", severity: "medium", entity: "vehicle", defaultConditions: [C("hours_remaining_to_service", "lte", 20), C("hours_remaining_to_service", "gte", 0)] },
+  { templateId: "A021", name: "Falhas recorrentes", category: "Manutenção", description: "≥3 OS corretivas em 60 dias no mesmo veículo.", severity: "high", entity: "vehicle", defaultConditions: [C("corrective_60d_count", "gte", 3)] },
+  { templateId: "A024", name: "Manutenção acima do orçamento", category: "Manutenção", description: "Custo realizado acima do orçamento aprovado em alguma OS.", severity: "high", entity: "vehicle", defaultConditions: [C("work_order_over_budget_count", "gte", 1)] },
+  { templateId: "A026", name: "Liberação sem checklist", category: "Manutenção", description: "OS concluída sem checklist posterior de liberação.", severity: "medium", entity: "vehicle", defaultConditions: [C("completed_wo_without_checklist", "gte", 1)] },
+  { templateId: "A028", name: "Próxima revisão não atualizada", category: "Manutenção", description: "OS concluída sem atualizar o plano (último serviço anterior ao encerramento).", severity: "low", entity: "vehicle", defaultConditions: [C("completed_wo_without_plan_update", "gte", 1)] },
+  { templateId: "A029", name: "Manutenção sem comprovante", category: "Manutenção", description: "OS encerrada sem documento há mais de 24h.", severity: "low", entity: "vehicle", defaultConditions: [C("completed_wo_without_receipt_24h", "gte", 1)] },
+  { templateId: "A035", name: "Custo do pneu elevado", category: "Pneus", description: "Custo/km do pneu montado acima da meta na condição (centavos).", severity: "low", entity: "vehicle", defaultConditions: [C("tire_cost_per_km_cents", "gt", 50)] },
+  { templateId: "A037", name: "Desgaste irregular", category: "Pneus", description: "Inspeção classificada como irregular (motivo).", severity: "medium", entity: "vehicle", defaultConditions: [C("irregular_wear_count", "gte", 1)] },
+  { templateId: "A044", name: "Categoria da CNH incompatível", category: "Documentação", description: "Categoria do condutor atribuído não contém a exigida pelo veículo.", severity: "high", entity: "vehicle", defaultConditions: [C("assigned_driver_incompatible", "eq", 1)] },
+  { templateId: "A055", name: "Checklist pendente", category: "Motoristas", description: "Reserva aprovada para hoje sem checklist do veículo.", severity: "medium", entity: "vehicle", defaultConditions: [C("reservations_without_checklist_today", "gte", 1)] },
+  { templateId: "A057", name: "Ocorrências recorrentes do motorista", category: "Motoristas", description: "≥3 ocorrências em veículos atribuídos ao motorista em 60 dias.", severity: "medium", entity: "driver", defaultConditions: [C("driver_occurrences_60d", "gte", 3)] },
+  { templateId: "A058", name: "Uso simultâneo incompatível", category: "Motoristas", description: "Viagens sobrepostas do mesmo motorista.", severity: "high", entity: "driver", defaultConditions: [C("driver_trip_overlaps", "gte", 1)] },
+  { templateId: "A060", name: "Treinamento pendente", category: "Motoristas", description: "Documento de treinamento ausente para o motorista.", severity: "medium", entity: "driver", defaultConditions: [C("driver_training_missing", "eq", 1)] },
+  { templateId: "A061", name: "Jornada acima do limite", category: "Motoristas", description: "Maior soma diária de horas de viagem acima do limite configurado.", severity: "high", entity: "driver", defaultConditions: [C("max_journey_hours_day", "gt", 10)] },
+  { templateId: "A064", name: "Utilização abaixo da meta", category: "Utilização", description: "Horas de viagem em 30 dias abaixo da meta (%) na condição, com viagens registradas.", severity: "low", entity: "vehicle", defaultConditions: [C("utilization_pct_30d", "lt", 20)] },
+  { templateId: "A068", name: "Devolução sem hodômetro", category: "Utilização", description: "Viagem encerrada sem km final.", severity: "medium", entity: "vehicle", defaultConditions: [C("trips_without_final_km", "gte", 1)] },
+  { templateId: "A071", name: "Km da viagem incompatível", category: "Utilização", description: "Distância da viagem difere >30% da variação de hodômetro nos abastecimentos do período.", severity: "medium", entity: "vehicle", defaultConditions: [C("trip_km_mismatch_count", "gte", 1)] },
+  { templateId: "A072", name: "Despesas de viagem pendentes", category: "Utilização", description: "Viagem encerrada há >24h sem despesa vinculada ao veículo no período.", severity: "low", entity: "vehicle", defaultConditions: [C("trips_pending_expenses", "gte", 1)] },
+  { templateId: "A073", name: "Checklist de retirada ausente", category: "Checklist", description: "Reserva aprovada começando em ≤60 min sem checklist hoje.", severity: "medium", entity: "vehicle", defaultConditions: [C("reservations_starting_without_checklist", "gte", 1)] },
+  { templateId: "A074", name: "Checklist de devolução ausente", category: "Checklist", description: "Viagem encerrada hoje sem checklist do veículo hoje.", severity: "medium", entity: "vehicle", defaultConditions: [C("closed_trips_without_checklist_today", "gte", 1)] },
+  { templateId: "A076", name: "Nova avaria", category: "Checklist", description: "Falha de avaria/dano no último checklist que não existia no anterior.", severity: "medium", entity: "vehicle", defaultConditions: [C("new_damage_count", "gte", 1)] },
+  { templateId: "A077", name: "Foto obrigatória ausente", category: "Checklist", description: "Último checklist exigia foto e não tem registro.", severity: "low", entity: "vehicle", defaultConditions: [C("checklist_photo_missing_latest", "gte", 1)] },
+  { templateId: "A078", name: "Defeito recorrente", category: "Checklist", description: "Mesmo item falhou nos dois últimos checklists.", severity: "medium", entity: "vehicle", defaultConditions: [C("recurring_defect_count", "gte", 1)] },
+  { templateId: "A080", name: "Conservação inadequada", category: "Checklist", description: "Item de conservação falhou no último checklist.", severity: "low", entity: "vehicle", defaultConditions: [C("conservation_fail_latest", "gte", 1)] },
+  { templateId: "A088", name: "Reajuste de fornecedor alto", category: "Financeiro", description: "Gasto médio mensal com fornecedor > condição vs mês anterior.", severity: "medium", entity: "vehicle", defaultConditions: [C("supplier_readjustment_pct", "gt", 20)] },
+  { templateId: "A091", name: "Conciliação combustível × cartão", category: "Financeiro", description: "Comprovante/cartão diverge do lançamento em mais de R$0,01.", severity: "medium", entity: "vehicle", defaultConditions: [C("fuel_card_mismatch_count", "gte", 1)] },
+  { templateId: "A092", name: "Custo de projeto elevado", category: "Financeiro", description: "Maior centro de custo no mês acima do configurado (centavos).", severity: "medium", entity: "vehicle", defaultConditions: [C("max_cost_center_expense_cents", "gt", 500000)] },
+  { templateId: "A094", name: "Manutenção antieconômica", category: "Financeiro", description: "Manutenção acumulada (12m) acima do configurado — sinal de renovação a avaliar.", severity: "medium", entity: "vehicle", defaultConditions: [C("maintenance_cost_12m_cents", "gt", 1000000)] },
+  { templateId: "A096", name: "Nova multa integrada", category: "Multas e sinistros", description: "Multa com ID externo registrada nas últimas 24h.", severity: "medium", entity: "org", defaultConditions: [C("new_violations_24h", "gte", 1)] },
+  { templateId: "A101", name: "Sinistro sem aviso à seguradora", category: "Multas e sinistros", description: "Acidente aberto há >24h sem seguradora indicada.", severity: "high", entity: "vehicle", defaultConditions: [C("incidents_without_insurer_24h", "gte", 1)] },
+  { templateId: "A102", name: "Sinistro incompleto", category: "Multas e sinistros", description: "Sinistro sem franquia/custos registrados.", severity: "low", entity: "vehicle", defaultConditions: [C("incomplete_incidents", "gte", 1)] },
+  { templateId: "A106", name: "Motor ocioso (telemetria)", category: "Telemetria", description: "≥3 amostras com ignição ligada e velocidade zero em 7 dias.", severity: "low", entity: "vehicle", defaultConditions: [C("idle_engine_samples_7d", "gte", 3)] },
+  { templateId: "A107", name: "Saída da cerca virtual", category: "Telemetria", description: "Última posição a mais de X km da base do veículo (condição).", severity: "high", entity: "vehicle", defaultConditions: [C("distance_to_base_km", "gt", 50)] },
+  { templateId: "A109", name: "Divergência GPS × hodômetro", category: "Telemetria", description: "Hodômetro da telemetria difere do veículo em >10%.", severity: "medium", entity: "vehicle", defaultConditions: [C("telemetry_odometer_divergence_pct", "gt", 10)] },
+  { templateId: "A110", name: "Velocidade recorrente (proxy de condução)", category: "Telemetria", description: "≥3 amostras acima do limite configurado em 7 dias.", severity: "high", entity: "vehicle", defaultConditions: [C("speeding_events_7d", "gte", 3)] },
+  { templateId: "A114", name: "Lançamento retroativo", category: "Qualidade", description: "Despesa lançada com competência de meses anteriores.", severity: "medium", entity: "vehicle", defaultConditions: [C("backdated_expenses", "gte", 1)] },
+  { templateId: "A116", name: "Falhas de automação", category: "Qualidade", description: "Execuções com erro registradas na organização.", severity: "medium", entity: "org", defaultConditions: [C("automation_error_runs", "gte", 3)] },
+  { templateId: "A120", name: "Eficiência trimestral", category: "Inteligência gerencial", description: "Trimestre com dados válidos de consumo (ciclos).", severity: "low", entity: "org", defaultConditions: [C("quarterly_fuel_cycles", "gte", 1)] },
+  { templateId: "A025", name: "Reparo repetido na garantia", category: "Manutenção", description: "Mesmo componente com nova OS concluída em até 90 dias da anterior.", severity: "high", entity: "vehicle", defaultConditions: [C("warranty_repeat_count", "gte", 1)] },
+  { templateId: "A079", name: "Checklist inconsistente", category: "Checklist", description: "Mesmo item com resultados conflitantes no último checklist.", severity: "medium", entity: "vehicle", defaultConditions: [C("checklist_inconsistent_count", "gte", 1)] },
 ];
 
 export class AutomationError extends Error {
@@ -319,6 +364,18 @@ async function vehicleMetrics(
     ? Math.floor((now - Math.min(...openOrders.map((w) => new Date(w.openedAt).getTime()))) / 86_400_000)
     : 0;
   const maintExpenses = expenses.filter((e) => /manuten/i.test(e.category));
+  const completedWithComponent = orders
+    .filter((w) => w.status === "completed" && w.component?.trim() && w.closedAt)
+    .sort((a, b) => (a.closedAt!).localeCompare(b.closedAt!));
+  let warrantyRepeats = 0;
+  for (let i = 1; i < completedWithComponent.length; i++) {
+    const prev = completedWithComponent[i - 1];
+    const cur = completedWithComponent[i];
+    const sameComponent = prev.component!.toLowerCase() === cur.component!.toLowerCase();
+    const days = (new Date(cur.closedAt!).getTime() - new Date(prev.closedAt!).getTime()) / 86_400_000;
+    if (sameComponent && days <= 90) warrantyRepeats++;
+  }
+  metrics.warranty_repeat_count = warrantyRepeats;
   metrics.maintenance_cost_per_km_cents =
     totalDistance > 0 && maintExpenses.length ? maintExpenses.reduce((s, e) => s + e.amountCents, 0) / totalDistance : null;
   metrics.tire_pressure_out_of_range = tires.filter((x) => x.pressurePsi != null && (x.pressurePsi < 28 || x.pressurePsi > 44)).length;
@@ -356,6 +413,175 @@ async function vehicleMetrics(
       return h < 6 || h >= 22;
     }).length;
 
+  // Extras configuráveis (A003/A009/A010/A014/A015/A020/A021/A024/A026/A028/A029/A035/A037/A044/A055/A064/A068-A074/A076-A080/A088/A091/A092/A094/A101/A102/A106-A110/A114)
+  const latestFuelFull = byDate[byDate.length - 1];
+  metrics.fuel_price_latest_cents_per_liter = latestFuelFull && latestFuelFull.liters > 0
+    ? Math.round(latestFuelFull.totalCents / latestFuelFull.liters)
+    : null;
+  metrics.fuel_out_of_hours_count = fuelAll.filter((f) => {
+    const h = new Date(f.occurredAt).getUTCHours();
+    return h < 6 || h >= 22;
+  }).length;
+  metrics.fuel_outside_region_count = vehicle.branch
+    ? fuelAll.filter((f) => f.station && !f.station.toLowerCase().includes(vehicle.branch!.toLowerCase())).length
+    : null;
+  metrics.fuel_receipt_mismatch_count = fuelAll.filter(
+    (f) => f.receiptTotalCents != null && Math.abs(f.receiptTotalCents - f.totalCents) > 1,
+  ).length;
+  metrics.fuel_card_fees_cents = fuelAll
+    .filter((f) => f.occurredAt.startsWith(monthPrefix))
+    .reduce((s, f) => s + (f.feeCents ?? 0), 0);
+  metrics.fuel_card_mismatch_count = metrics.fuel_receipt_mismatch_count;
+
+  let hoursRemaining: number | null = null;
+  for (const plan of plans) {
+    if (plan.intervalHours != null) {
+      const remaining = (plan.lastServiceHours ?? 0) + plan.intervalHours - (vehicle.engineHours ?? 0);
+      hoursRemaining = hoursRemaining === null ? remaining : Math.min(hoursRemaining, remaining);
+    }
+  }
+  metrics.hours_remaining_to_service = hoursRemaining;
+
+  const since60 = now - 60 * 86_400_000;
+  metrics.corrective_60d_count = orders.filter(
+    (w) => (w.kind ?? "corrective") === "corrective" && new Date(w.openedAt).getTime() >= since60,
+  ).length;
+  metrics.work_order_over_budget_count = orders.filter(
+    (w) => w.budgetCents != null && (w.actualCostCents ?? 0) > w.budgetCents,
+  ).length;
+
+  const vehicleChecklists = (await db.listChecklists(orgId)).filter((c) => c.vehicleId === vehicle.id);
+  metrics.completed_wo_without_checklist = orders.filter((w) => {
+    if (w.status !== "completed" || !w.closedAt) return false;
+    return !vehicleChecklists.some((c) => new Date(c.createdAt).getTime() >= new Date(w.closedAt!).getTime());
+  }).length;
+  metrics.completed_wo_without_plan_update = orders.filter((w) => {
+    if (w.status !== "completed" || !w.planId || !w.closedAt) return false;
+    const plan = plans.find((p) => p.id === w.planId);
+    return !!plan && (!plan.lastServiceAt || new Date(plan.lastServiceAt).getTime() < new Date(w.closedAt).getTime());
+  }).length;
+  metrics.completed_wo_without_receipt_24h = orders.filter(
+    (w) => ["completed", "cancelled"].includes(w.status) && !w.hasReceipt && w.closedAt && now - new Date(w.closedAt).getTime() > 86_400_000,
+  ).length;
+
+  const tireCosts = tires.filter((x) => x.costCents != null && x.mountedAtKm != null && (vehicle.odometerKm ?? 0) > x.mountedAtKm)
+    .map((x) => x.costCents! / ((vehicle.odometerKm ?? 0) - x.mountedAtKm!));
+  metrics.tire_cost_per_km_cents = tireCosts.length ? Math.max(...tireCosts) : null;
+  metrics.irregular_wear_count = (await db.listTireMovements(orgId)).filter(
+    (m) => m.vehicleId === vehicle.id && m.type === "inspect" && /irregular/i.test(m.reason ?? ""),
+  ).length;
+
+  const assignedDriver = vehicle.motoristaId
+    ? (await db.listMotoristas(orgId)).find((d) => d.id === vehicle.motoristaId)
+    : undefined;
+  metrics.assigned_driver_incompatible =
+    vehicle.requiredCategory && assignedDriver
+      ? ((assignedDriver.categoria ?? "").toUpperCase().includes(vehicle.requiredCategory.toUpperCase()) ? 0 : 1)
+      : vehicle.requiredCategory
+        ? null
+        : 0;
+
+  const tripsAll = (await db.listTrips(orgId)).filter((t) => t.vehicleId === vehicle.id);
+  const todayStr = new Date(now).toISOString().slice(0, 10);
+  metrics.reservations_without_checklist_today = reservations.filter(
+    (r) => r.startAt.slice(0, 10) === todayStr && !vehicleChecklists.some((c) => c.createdAt.slice(0, 10) === todayStr),
+  ).length;
+  metrics.reservations_starting_without_checklist = reservations.filter(
+    (r) => {
+      const diffMin = (new Date(r.startAt).getTime() - now) / 60_000;
+      return diffMin >= 0 && diffMin <= 60 && !vehicleChecklists.some((c) => c.createdAt.slice(0, 10) === todayStr);
+    },
+  ).length;
+  const tripHours30 = tripsAll
+    .filter((t) => t.endedAt && new Date(t.endedAt).getTime() >= now - 30 * 86_400_000)
+    .reduce((s, t) => s + (new Date(t.endedAt!).getTime() - new Date(t.startedAt).getTime()) / 3_600_000, 0);
+  metrics.utilization_pct_30d = tripsAll.length ? (tripHours30 / (30 * 24)) * 100 : null;
+  metrics.trips_without_final_km = tripsAll.filter((t) => t.status === "closed" && t.kmEnd == null).length;
+  let tripKmMismatch = 0;
+  for (const t of tripsAll) {
+    if (t.status !== "closed" || t.kmEnd == null || !t.endedAt) continue;
+    const windowFuel = byDate.filter((f) => f.occurredAt >= t.startedAt && f.occurredAt <= t.endedAt!);
+    if (windowFuel.length < 2) continue;
+    const ref = Math.max(...windowFuel.map((f) => f.odometerKm)) - Math.min(...windowFuel.map((f) => f.odometerKm));
+    const dist = t.kmEnd - t.kmStart;
+    if (ref > 0 && dist > 0 && Math.abs(dist - ref) / ref > 0.3) tripKmMismatch++;
+  }
+  metrics.trip_km_mismatch_count = tripKmMismatch;
+  metrics.trips_pending_expenses = tripsAll.filter((t) => {
+    if (t.status !== "closed" || !t.endedAt || now - new Date(t.endedAt).getTime() <= 86_400_000) return false;
+    return !expenses.some((e) => e.vehicleId === vehicle.id && e.createdAt >= t.endedAt!);
+  }).length;
+  metrics.closed_trips_without_checklist_today = tripsAll.filter(
+    (t) => t.status === "closed" && t.endedAt?.slice(0, 10) === todayStr && !vehicleChecklists.some((c) => c.createdAt.slice(0, 10) === todayStr),
+  ).length;
+
+  const parseAnswers = (json: string): Array<{ label: string; result: string; critical?: boolean; photoRequired?: boolean }> => {
+    try { return JSON.parse(json) as Array<{ label: string; result: string }>; } catch { return []; }
+  };
+  const latestChk = vehicleChecklists[0];
+  const prevChk = vehicleChecklists[1];
+  if (latestChk) {
+    const latestAnswers = parseAnswers(latestChk.answersJson);
+    const prevLabels = new Set(prevChk ? parseAnswers(prevChk.answersJson).filter((a) => a.result === "fail").map((a) => a.label) : []);
+    metrics.new_damage_count = latestAnswers.filter(
+      (a) => a.result === "fail" && /avaria|dano|amassad|quebrad/i.test(a.label) && !prevLabels.has(a.label),
+    ).length;
+    metrics.checklist_photo_missing_latest =
+      latestAnswers.some((a) => a.photoRequired) && !latestChk.photoFile ? 1 : 0;
+    metrics.conservation_fail_latest = latestAnswers.filter(
+      (a) => a.result === "fail" && /conserva/i.test(a.label),
+    ).length;
+    const byLabel = new Map<string, Set<string>>();
+    for (const a of latestAnswers) {
+      const set = byLabel.get(a.label) ?? new Set<string>();
+      set.add(a.result);
+      byLabel.set(a.label, set);
+    }
+    metrics.checklist_inconsistent_count = [...byLabel.values()].filter((s) => s.size > 1).length;
+    if (prevChk) {
+      const prevFails = new Set(parseAnswers(prevChk.answersJson).filter((a) => a.result === "fail").map((a) => a.label));
+      metrics.recurring_defect_count = latestAnswers.filter((a) => a.result === "fail" && prevFails.has(a.label)).length;
+    } else {
+      metrics.recurring_defect_count = null;
+    }
+  } else {
+    metrics.new_damage_count = null;
+    metrics.checklist_photo_missing_latest = null;
+    metrics.conservation_fail_latest = null;
+    metrics.recurring_defect_count = null;
+    metrics.checklist_inconsistent_count = null;
+  }
+
+  const supplierMonthly = new Map<string, { cur: number; prev: number }>();
+  const prevMonth = new Date(Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
+  for (const e of expenses) {
+    if (!e.supplier) continue;
+    const entry = supplierMonthly.get(e.supplier) ?? { cur: 0, prev: 0 };
+    if (e.competence === monthPrefix) entry.cur += e.amountCents;
+    if (e.competence === prevMonth) entry.prev += e.amountCents;
+    supplierMonthly.set(e.supplier, entry);
+  }
+  const readjustments = [...supplierMonthly.values()].filter((v) => v.prev > 0 && v.cur > 0).map((v) => ((v.cur / v.prev) - 1) * 100);
+  metrics.supplier_readjustment_pct = readjustments.length ? Math.max(...readjustments) : null;
+
+  const byCostCenter = new Map<string, number>();
+  for (const e of expenses) {
+    if (e.competence !== monthPrefix || !e.costCenter) continue;
+    byCostCenter.set(e.costCenter, (byCostCenter.get(e.costCenter) ?? 0) + e.amountCents);
+  }
+  metrics.max_cost_center_expense_cents = byCostCenter.size ? Math.max(...byCostCenter.values()) : null;
+  metrics.maintenance_cost_12m_cents = maintExpenses
+    .filter((e) => now - new Date(e.createdAt).getTime() <= 365 * 86_400_000)
+    .reduce((s, e) => s + e.amountCents, 0);
+  metrics.expense_competence_mismatch = expenses.filter((e) => e.competence !== e.createdAt.slice(0, 7)).length;
+
+  metrics.incidents_without_insurer_24h = (await db.listIncidents(orgId)).filter(
+    (inc) => inc.vehicleId === vehicle.id && inc.status === "open" && !inc.insurer && now - new Date(inc.occurredAt).getTime() > 86_400_000,
+  ).length;
+  metrics.incomplete_incidents = (await db.listIncidents(orgId)).filter(
+    (inc) => inc.vehicleId === vehicle.id && inc.franchiseCents == null,
+  ).length;
+
   // Telemetria (A104/A105/A111)
   const telemetry = await db.listTelemetryEvents(orgId, vehicle.id);
   const lastTele = telemetry[0];
@@ -366,6 +592,20 @@ async function vehicleMetrics(
   const speeds = last7d.map((e) => e.speedKmh).filter((v): v is number => v != null);
   metrics.max_speed_7d = speeds.length ? Math.max(...speeds) : null;
   metrics.diagnostic_events_7d = last7d.filter((e) => e.diagnosticCode).length;
+  metrics.idle_engine_samples_7d = last7d.filter((e) => e.ignition === true && (e.speedKmh == null || e.speedKmh === 0)).length;
+  metrics.speeding_events_7d = last7d.filter((e) => e.speedKmh != null && e.speedKmh > 110).length;
+  if (vehicle.baseLat != null && vehicle.baseLng != null && telemetry[0]) {
+    const toRad = (d: number) => (d * Math.PI) / 180;
+    const dLat = toRad(telemetry[0].lat - vehicle.baseLat);
+    const dLng = toRad(telemetry[0].lng - vehicle.baseLng);
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(vehicle.baseLat)) * Math.cos(toRad(telemetry[0].lat)) * Math.sin(dLng / 2) ** 2;
+    metrics.distance_to_base_km = 6371 * 2 * Math.asin(Math.sqrt(a));
+  } else {
+    metrics.distance_to_base_km = null;
+  }
+  const teleOdometer = telemetry.find((e) => e.odometerKm != null)?.odometerKm;
+  metrics.telemetry_odometer_divergence_pct =
+    teleOdometer != null && vehicle.odometerKm ? (Math.abs(teleOdometer - vehicle.odometerKm) / vehicle.odometerKm) * 100 : null;
 
   // Checklist (A075)
   const checklists = (await db.listChecklists(orgId)).filter((c) => c.vehicleId === vehicle.id);
@@ -408,6 +648,15 @@ async function orgMetrics(orgId: string): Promise<Record<string, number | null>>
       (o) => o.dueAt && new Date(o.dueAt).getTime() < Date.now() && !["resolved", "discarded"].includes(o.status),
     ).length,
     incomplete_vehicles: vehicles.filter((v) => !v.placa || !v.renavam || !v.marcaModelo || !v.proprietario).length,
+    new_violations_24h: violations.filter(
+      (v) => v.externalId && Date.now() - new Date(v.occurredAt).getTime() <= 86_400_000,
+    ).length,
+    automation_error_runs: (await db.listAutomationRuns(orgId, undefined, 200)).filter((r) => r.result === "error").length,
+    quarterly_fuel_cycles: await (async () => {
+      const allFuel = await db.listFuelEntries(orgId);
+      const quarterStart = Date.now() - 90 * 86_400_000;
+      return allFuel.filter((f) => new Date(f.occurredAt).getTime() >= quarterStart && f.fullTank).length;
+    })(),
     telemetry_stale_vehicles: await (async () => {
       const events = await db.listTelemetryEvents(orgId);
       if (!events.length) return null;
@@ -493,6 +742,30 @@ export async function runAutomation(
         certDays = certDays === null ? days : Math.min(certDays, days);
       }
       const assigned = (await db.listVeiculos(ctx.orgId)).some((v) => v.motoristaId === driver.id);
+      const driverVehicles = (await db.listVeiculos(ctx.orgId)).filter((v) => v.motoristaId === driver.id);
+      const driverOccurrences = (await db.listOccurrences(ctx.orgId)).filter(
+        (o) =>
+          o.vehicleId &&
+          driverVehicles.some((v) => v.id === o.vehicleId) &&
+          Date.now() - new Date(o.createdAt).getTime() <= 60 * 86_400_000,
+      ).length;
+      const driverTrips = (await db.listTrips(ctx.orgId)).filter((t) => t.driverId === driver.id);
+      let tripOverlaps = 0;
+      for (let i = 0; i < driverTrips.length; i++) {
+        for (let j = i + 1; j < driverTrips.length; j++) {
+          const a = driverTrips[i], b = driverTrips[j];
+          const aEnd = a.endedAt ?? a.startedAt;
+          const bEnd = b.endedAt ?? b.startedAt;
+          if (a.startedAt < bEnd && b.startedAt < aEnd) tripOverlaps++;
+        }
+      }
+      const journeyByDay = new Map<string, number>();
+      for (const t of driverTrips) {
+        if (!t.endedAt) continue;
+        const day = t.startedAt.slice(0, 10);
+        const hours = (new Date(t.endedAt).getTime() - new Date(t.startedAt).getTime()) / 3_600_000;
+        journeyByDay.set(day, (journeyByDay.get(day) ?? 0) + hours);
+      }
       entities.push({
         id: driver.id,
         metrics: {
@@ -501,6 +774,10 @@ export async function runAutomation(
           days_until_cert_expiry: certDays,
           unassigned_driver: assigned ? 0 : 1,
           driver_term_missing: driverDocs.some((d) => /termo/i.test(d.kind)) ? 0 : 1,
+          driver_occurrences_60d: driverOccurrences,
+          driver_trip_overlaps: tripOverlaps,
+          driver_training_missing: driverDocs.some((d) => /treinamento/i.test(d.kind)) ? 0 : 1,
+          max_journey_hours_day: journeyByDay.size ? Math.max(...journeyByDay.values()) : null,
         },
       });
     }

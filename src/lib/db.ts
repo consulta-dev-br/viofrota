@@ -106,6 +106,10 @@ interface StoredVeiculo {
   branch?: string;
   costCenter?: string;
   motoristaId?: string;
+  engineHours?: number;
+  requiredCategory?: string;
+  baseLat?: number;
+  baseLng?: number;
   renavam: string;
   chassi?: string;
   marcaModelo: string;
@@ -199,6 +203,8 @@ interface StoredFuelEntry {
   occurredAt: string;
   externalId?: string;
   hasReceipt?: boolean;
+  feeCents?: number;
+  receiptTotalCents?: number | null;
   source: string;
   createdAt: string;
 }
@@ -241,6 +247,8 @@ interface StoredMaintenancePlan {
   vehicleId: string;
   name: string;
   intervalKm?: number | null;
+  intervalHours?: number | null;
+  lastServiceHours?: number | null;
   intervalDays?: number | null;
   lastServiceKm?: number | null;
   lastServiceAt?: string | null;
@@ -256,6 +264,10 @@ interface StoredWorkOrder {
   title: string;
   status: string;
   budgetCents?: number | null;
+  actualCostCents?: number | null;
+  kind?: string;
+  component?: string;
+  hasReceipt?: boolean;
   odometerKm?: number | null;
   dueAt?: string;
   openedAt: string;

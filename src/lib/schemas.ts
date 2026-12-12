@@ -100,6 +100,10 @@ export const createVehicleSchema = z.object({
   fuelType: z.string().trim().max(30).optional(),
   branch: z.string().trim().max(60).optional(),
   costCenter: z.string().trim().max(60).optional(),
+  engineHours: z.number().min(0).optional(),
+  requiredCategory: z.string().trim().max(10).optional(),
+  baseLat: z.number().min(-90).max(90).optional(),
+  baseLng: z.number().min(-180).max(180).optional(),
 });
 
 export const updateVehicleSchema = createVehicleSchema.partial().extend({
@@ -119,6 +123,8 @@ export const fuelEntrySchema = z.object({
   occurredAt: z.string().datetime().optional(),
   externalId: z.string().trim().max(120).optional(),
   hasReceipt: z.boolean().optional(),
+  feeCents: z.number().int().min(0).optional(),
+  receiptTotalCents: z.number().int().min(0).nullable().optional(),
 });
 
 export const expenseSchema = z.object({
@@ -149,6 +155,8 @@ export const maintenancePlanSchema = z.object({
   intervalKm: z.number().int().positive().nullable().optional(),
   intervalDays: z.number().int().positive().nullable().optional(),
   lastServiceKm: z.number().int().min(0).nullable().optional(),
+  intervalHours: z.number().min(0).nullable().optional(),
+  lastServiceHours: z.number().min(0).nullable().optional(),
   lastServiceAt: z.string().max(20).nullable().optional(),
 });
 
@@ -159,6 +167,10 @@ export const workOrderSchema = z.object({
   budgetCents: z.number().int().min(0).nullable().optional(),
   odometerKm: z.number().int().min(0).nullable().optional(),
   dueAt: z.string().datetime().optional(),
+  kind: z.enum(["preventive", "corrective"]).optional(),
+  actualCostCents: z.number().int().min(0).nullable().optional(),
+  hasReceipt: z.boolean().optional(),
+  component: z.string().trim().max(80).optional(),
 });
 
 export const occurrenceSchema = z.object({
@@ -291,12 +303,14 @@ export const checklistSchema = z.object({
   vehicleId: z.string().min(1),
   templateName: z.string().trim().min(1).max(80),
   version: z.number().int().min(1).default(1),
+  hasPhoto: z.boolean().optional(),
   answers: z
     .array(
       z.object({
         label: z.string().min(1).max(120),
         result: z.enum(["ok", "fail", "na"]),
         critical: z.boolean().optional(),
+        photoRequired: z.boolean().optional(),
       }),
     )
     .min(1)

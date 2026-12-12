@@ -46,6 +46,8 @@ export async function POST(request: Request) {
       occurredAt: body.occurredAt ?? new Date().toISOString(),
       externalId: body.externalId,
       hasReceipt: body.hasReceipt ?? false,
+      feeCents: body.feeCents ?? 0,
+      receiptTotalCents: body.receiptTotalCents ?? null,
       source: "manual",
     });
 
