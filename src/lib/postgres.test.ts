@@ -20,6 +20,7 @@ afterAll(async () => {
   await closeDatabase();
   if (process.env.DATABASE_URL) {
     const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+    await pool.query(`DROP TABLE IF EXISTS ${TABLE}_rows`).catch(() => undefined);
     await pool.query(`DROP TABLE IF EXISTS ${TABLE}`).catch(() => undefined);
     await pool.end();
   }
@@ -48,11 +49,19 @@ describe.skipIf(!process.env.DATABASE_URL)("Postgres (snapshot único)", () => {
 
     const pool = new Pool({ connectionString: process.env.DATABASE_URL });
     try {
-      const { rows } = await pool.query<{ payload: string }>(`SELECT payload FROM ${TABLE} WHERE id = 1`);
-      expect(rows).toHaveLength(1);
-      expect(rows[0].payload).not.toContain("Nome Postgres");
-      expect(rows[0].payload).not.toContain("52998224725");
-      expect(rows[0].payload).not.toContain("pg@exemplo.com");
+      const { rows } = await pool.query<{ collection: string; payload: string }>(
+        `SELECT collection, payload FROM ${TABLE}_rows`,
+      );
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.some((r) => r.collection === "motoristas")).toBe(true);
+      expect(rows.some((r) => r.collection === "users")).toBe(true);
+      const joined = rows.map((r) => r.payload).join("");
+      expect(joined).not.toContain("Nome Postgres");
+      expect(joined).not.toContain("52998224725");
+      expect(joined).not.toContain("pg@exemplo.com");
+      // A tabela legada de snapshot não deve ser criada pelo backend novo.
+      const legacy = await pool.query(`SELECT to_regclass($1) AS reg`, [`public.${TABLE}`]);
+      expect(legacy.rows[0].reg).toBeNull();
     } finally {
       await pool.end();
     }

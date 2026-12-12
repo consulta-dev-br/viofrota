@@ -242,25 +242,49 @@ function openDatabase(): DatabaseSync {
     PRAGMA journal_mode = WAL;
     PRAGMA synchronous = FULL;
     PRAGMA busy_timeout = 5000;
-    CREATE TABLE IF NOT EXISTS app_state (
-      id INTEGER PRIMARY KEY CHECK (id = 1),
+    CREATE TABLE IF NOT EXISTS state_rows (
+      collection TEXT NOT NULL,
+      row_key TEXT NOT NULL,
+      org_id TEXT NOT NULL DEFAULT '',
       payload TEXT NOT NULL,
-      updated_at TEXT NOT NULL
+      PRIMARY KEY (collection, row_key)
     ) STRICT;
   `);
   applyPrivatePermissions();
   return database;
 }
 
-function writeSqliteSnapshot(serialized: string): void {
+interface StateRow {
+  collection: string;
+  rowKey: string;
+  orgId: string;
+  payload: string;
+}
+
+const ROW_COLLECTIONS = [
+  "users", "sessions", "otps", "orgs", "memberships", "apiKeys",
+  "motoristas", "veiculos", "checkins", "consultas", "webhooks", "webhookDeliveries",
+] as const;
+
+function rowKeyOf(collection: string, record: Record<string, unknown>): string {
+  if (collection === "sessions") return String(record.tokenHash ?? "");
+  if (collection === "otps") return String(record.emailHash ?? "");
+  return String(record.id ?? "");
+}
+
+function rowOrgOf(record: Record<string, unknown>): string {
+  return typeof record.orgId === "string" ? record.orgId : "";
+}
+
+function writeSqliteRows(rows: StateRow[]): void {
   const database = openDatabase();
   try {
     database.exec("BEGIN IMMEDIATE");
-    database.prepare(`
-      INSERT INTO app_state (id, payload, updated_at)
-      VALUES (1, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
-    `).run(serialized, new Date().toISOString());
+    database.prepare("DELETE FROM state_rows").run();
+    const stmt = database.prepare(
+      "INSERT INTO state_rows (collection, row_key, org_id, payload) VALUES (?, ?, ?, ?)",
+    );
+    for (const r of rows) stmt.run(r.collection, r.rowKey, r.orgId, r.payload);
     database.exec("COMMIT");
   } catch (error) {
     try { database.exec("ROLLBACK"); } catch { /* sem transação ativa */ }
@@ -271,14 +295,44 @@ function writeSqliteSnapshot(serialized: string): void {
   }
 }
 
-function readSqliteSnapshot(): string | null {
+function readSqliteRows(): StateRow[] {
+  if (!fs.existsSync(sqliteFile())) return [];
+  const database = openDatabase();
+  try {
+    const rows = database
+      .prepare("SELECT collection, row_key, org_id, payload FROM state_rows")
+      .all() as Array<{ collection: string; row_key: string; org_id: string; payload: string }>;
+    return rows.map((r) => ({ collection: r.collection, rowKey: r.row_key, orgId: r.org_id, payload: r.payload }));
+  } finally {
+    database.close();
+    applyPrivatePermissions();
+  }
+}
+
+/** Snapshot legado (app_state) pré-linhas, se existir — usado só na migração. */
+function readSqliteLegacyBlob(): string | null {
   if (!fs.existsSync(sqliteFile())) return null;
   const database = openDatabase();
   try {
+    const exists = database
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_state'")
+      .get();
+    if (!exists) return null;
     const row = database.prepare("SELECT payload FROM app_state WHERE id = 1").get() as
       | { payload: string }
       | undefined;
     return row?.payload ?? null;
+  } finally {
+    database.close();
+    applyPrivatePermissions();
+  }
+}
+
+function dropSqliteLegacyBlob(): void {
+  if (!fs.existsSync(sqliteFile())) return;
+  const database = openDatabase();
+  try {
+    database.exec("DROP TABLE IF EXISTS app_state");
   } finally {
     database.close();
     applyPrivatePermissions();
@@ -383,6 +437,73 @@ function deserializeState(serialized: string): DatabaseSchema {
   return merged;
 }
 
+function encryptRecord(collection: string, record: Record<string, unknown>): void {
+  if (collection === "users") {
+    record.emailHash = sha256(String(record.email ?? "").trim().toLowerCase());
+    enc(record, "email");
+  } else if (collection === "memberships") {
+    record.emailHash = sha256(String(record.email ?? "").trim().toLowerCase());
+    enc(record, "email");
+  } else if (collection === "motoristas") {
+    enc(record, "nome"); enc(record, "cpf"); enc(record, "dataNascimento"); enc(record, "documento");
+  } else if (collection === "veiculos") {
+    enc(record, "placa"); enc(record, "renavam"); enc(record, "chassi"); enc(record, "proprietario");
+  } else if (collection === "checkins") {
+    enc(record, "nome"); enc(record, "documento");
+  } else if (collection === "consultas") {
+    const campos = record.campos as Record<string, string>;
+    for (const key of Object.keys(campos)) if (campos[key]) campos[key] = encryptString(campos[key]);
+  } else if (collection === "webhooks") {
+    enc(record, "url"); enc(record, "secret");
+  } else if (collection === "webhookDeliveries") {
+    enc(record, "snapshot"); enc(record, "url"); enc(record, "secret");
+  }
+}
+
+function decryptRecord(collection: string, record: Record<string, unknown>): void {
+  if (collection === "users" || collection === "memberships") dec(record, "email");
+  else if (collection === "motoristas") { dec(record, "nome"); dec(record, "cpf"); dec(record, "dataNascimento"); dec(record, "documento"); }
+  else if (collection === "veiculos") { dec(record, "placa"); dec(record, "renavam"); dec(record, "chassi"); dec(record, "proprietario"); }
+  else if (collection === "checkins") { dec(record, "nome"); dec(record, "documento"); }
+  else if (collection === "consultas") {
+    const campos = record.campos as Record<string, string>;
+    for (const key of Object.keys(campos)) campos[key] = decryptString(campos[key]);
+  } else if (collection === "webhooks") { dec(record, "url"); dec(record, "secret"); }
+  else if (collection === "webhookDeliveries") { dec(record, "snapshot"); dec(record, "url"); dec(record, "secret"); }
+}
+
+function flattenState(data: DatabaseSchema): StateRow[] {
+  const rows: StateRow[] = [];
+  const push = (collection: string, rowKey: string, record: unknown) => {
+    const clone = structuredClone(record) as Record<string, unknown>;
+    encryptRecord(collection, clone);
+    rows.push({ collection, rowKey, orgId: rowOrgOf(clone), payload: JSON.stringify(clone) });
+  };
+  for (const c of ROW_COLLECTIONS) {
+    for (const record of data[c] as unknown as Array<Record<string, unknown>>) {
+      push(c, rowKeyOf(c, record), record);
+    }
+  }
+  for (const [key, value] of Object.entries(data.rateLimits)) {
+    rows.push({ collection: "rateLimits", rowKey: key, orgId: "", payload: JSON.stringify(value) });
+  }
+  return rows;
+}
+
+function assembleState(rows: StateRow[]): DatabaseSchema {
+  const data = structuredClone(EMPTY);
+  for (const row of rows) {
+    const record = JSON.parse(row.payload) as Record<string, unknown>;
+    if (row.collection === "rateLimits") {
+      data.rateLimits[row.rowKey] = record as unknown as StoredRateLimit;
+      continue;
+    }
+    decryptRecord(row.collection, record);
+    (data[row.collection as (typeof ROW_COLLECTIONS)[number]] as unknown[]).push(record);
+  }
+  return data;
+}
+
 function ensurePersonalOrg(data: DatabaseSchema, user: StoredUser): StoredOrg {
   const existing = data.memberships.find(
     (m) => m.userId === user.id || m.emailHash === sha256(user.email.trim().toLowerCase()),
@@ -431,10 +552,14 @@ function postgresEnabled(): boolean {
   return Boolean(process.env.DATABASE_URL);
 }
 
-function pgTable(): string {
+function pgLegacyTable(): string {
   const table = process.env.VIOFROTA_PG_TABLE || "viofrota_state";
   if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(table)) throw new Error("VIOFROTA_PG_TABLE inválido");
   return table;
+}
+
+function pgRowsTable(): string {
+  return `${pgLegacyTable()}_rows`;
 }
 
 function getPgPool(): Pool {
@@ -442,32 +567,38 @@ function getPgPool(): Pool {
   return pgPool;
 }
 
-async function ensurePgTable(): Promise<void> {
+async function ensurePgRowsTable(): Promise<void> {
   await getPgPool().query(
-    `CREATE TABLE IF NOT EXISTS ${pgTable()} (
-       id INTEGER PRIMARY KEY CHECK (id = 1),
+    `CREATE TABLE IF NOT EXISTS ${pgRowsTable()} (
+       collection TEXT NOT NULL,
+       row_key TEXT NOT NULL,
+       org_id TEXT NOT NULL DEFAULT '',
        payload TEXT NOT NULL,
-       updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+       PRIMARY KEY (collection, row_key)
      )`,
   );
 }
 
-async function readPgSnapshot(): Promise<string | null> {
-  await ensurePgTable();
-  const { rows } = await getPgPool().query<{ payload: string }>(`SELECT payload FROM ${pgTable()} WHERE id = 1`);
-  return rows[0]?.payload ?? null;
+async function readPgRows(): Promise<StateRow[]> {
+  await ensurePgRowsTable();
+  const { rows } = await getPgPool().query<{ collection: string; row_key: string; org_id: string; payload: string }>(
+    `SELECT collection, row_key, org_id, payload FROM ${pgRowsTable()}`,
+  );
+  return rows.map((r) => ({ collection: r.collection, rowKey: r.row_key, orgId: r.org_id, payload: r.payload }));
 }
 
-async function writePgSnapshot(serialized: string): Promise<void> {
-  await ensurePgTable();
+async function writePgRows(rows: StateRow[]): Promise<void> {
+  await ensurePgRowsTable();
   const client = await getPgPool().connect();
   try {
     await client.query("BEGIN");
-    await client.query(
-      `INSERT INTO ${pgTable()} (id, payload, updated_at) VALUES (1, $1, now())
-       ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = now()`,
-      [serialized],
-    );
+    await client.query(`DELETE FROM ${pgRowsTable()}`);
+    for (const r of rows) {
+      await client.query(
+        `INSERT INTO ${pgRowsTable()} (collection, row_key, org_id, payload) VALUES ($1, $2, $3, $4)`,
+        [r.collection, r.rowKey, r.orgId, r.payload],
+      );
+    }
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK").catch(() => undefined);
@@ -477,36 +608,69 @@ async function writePgSnapshot(serialized: string): Promise<void> {
   }
 }
 
-async function readSnapshotAsync(): Promise<string | null> {
-  return postgresEnabled() ? readPgSnapshot() : readSqliteSnapshot();
+async function readPgLegacyBlob(): Promise<string | null> {
+  const exists = await getPgPool().query<{ reg: string | null }>(
+    "SELECT to_regclass($1) AS reg",
+    [`public.${pgLegacyTable()}`],
+  );
+  if (!exists.rows[0]?.reg) return null;
+  const { rows } = await getPgPool().query<{ payload: string }>(
+    `SELECT payload FROM ${pgLegacyTable()} WHERE id = 1`,
+  );
+  return rows[0]?.payload ?? null;
 }
 
-async function writeSnapshotAsync(serialized: string): Promise<void> {
-  if (postgresEnabled()) await writePgSnapshot(serialized);
-  else writeSqliteSnapshot(serialized);
+async function dropPgLegacyBlob(): Promise<void> {
+  await getPgPool().query(`DROP TABLE IF EXISTS ${pgLegacyTable()}`).catch(() => undefined);
+}
+
+async function readAllRows(): Promise<StateRow[]> {
+  return postgresEnabled() ? readPgRows() : readSqliteRows();
+}
+
+async function writeAllRows(rows: StateRow[]): Promise<void> {
+  if (postgresEnabled()) await writePgRows(rows);
+  else writeSqliteRows(rows);
+}
+
+async function readLegacyBlobString(): Promise<string | null> {
+  if (postgresEnabled()) return readPgLegacyBlob();
+  return readSqliteLegacyBlob();
+}
+
+async function dropLegacyBlob(): Promise<void> {
+  if (postgresEnabled()) await dropPgLegacyBlob();
+  else dropSqliteLegacyBlob();
 }
 
 async function loadDB(): Promise<DatabaseSchema> {
-  const snapshot = await readSnapshotAsync();
-  if (snapshot !== null) {
-    const data = deserializeState(snapshot);
+  const rows = await readAllRows();
+  if (rows.length) {
+    const data = assembleState(rows);
     applyLegacyOrgMigration(data);
     return data;
   }
 
-  if (fs.existsSync(legacyFile())) {
-    // Corrupção NÃO vira "banco vazio": falhar fechado preserva o arquivo.
-    const legacy = deserializeState(fs.readFileSync(legacyFile(), "utf8"));
-    applyLegacyOrgMigration(legacy);
-    await writeSnapshotAsync(serializeState(legacy));
-    archiveLegacyJson();
-    return legacy;
+  // Migração: snapshot legado (app_state) ou db.json -> linhas por entidade.
+  let legacySerialized: string | null = await readLegacyBlobString();
+  let fromJsonFile = false;
+  if (!legacySerialized && fs.existsSync(legacyFile())) {
+    legacySerialized = fs.readFileSync(legacyFile(), "utf8");
+    fromJsonFile = true;
+  }
+  if (legacySerialized) {
+    const data = deserializeState(legacySerialized);
+    applyLegacyOrgMigration(data);
+    await saveDB(data);
+    await dropLegacyBlob();
+    if (fromJsonFile) archiveLegacyJson();
+    return data;
   }
   return structuredClone(EMPTY);
 }
 
 async function saveDB(data: DatabaseSchema): Promise<void> {
-  await writeSnapshotAsync(serializeState(data));
+  await writeAllRows(flattenState(data));
 }
 
 /** Encerra o pool (testes/limpeza). */
