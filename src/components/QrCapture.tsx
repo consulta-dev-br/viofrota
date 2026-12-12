@@ -25,16 +25,9 @@ export default function QrCapture({ label = "Enviar foto/QR Code", onPayload, di
       setError(null);
       setFileName(file.name);
       try {
-        const { prepareZXingModule, readBarcodes } = await import("zxing-wasm/reader");
-        // WASM same-origin (public/wasm, via prepare-scanner-assets) — o padrão
-        // da lib aponta para um CDN, bloqueado pela nossa CSP.
-        await prepareZXingModule({
-          fireImmediately: true,
-          overrides: {
-            locateFile: (file: string) => (file.endsWith(".wasm") ? "/wasm/zxing_reader.wasm" : file),
-          },
-        }).catch(() => undefined);
-        // Blob direto falha em alguns runtimes do zxing-wasm; ImageData é o caminho suportado.
+        // Scanner portado do Autofill (consulta.dev.br): retries exaustivos
+        // com outros binarizadores/escalas + bytes brutos do payload.
+        const { scanQrPayloadBase64 } = await import("@/lib/qr-scanner");
         const bitmap = await createImageBitmap(file);
         const canvas = document.createElement("canvas");
         canvas.width = bitmap.width;
@@ -44,19 +37,12 @@ export default function QrCapture({ label = "Enviar foto/QR Code", onPayload, di
         ctx.drawImage(bitmap, 0, 0);
         bitmap.close();
         const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const results = await readBarcodes(imageData, { formats: ["QRCode"], tryHarder: true });
-        const result = results[0];
-        if (!result) {
+        const payloadBase64 = await scanQrPayloadBase64(imageData, { exhaustive: true });
+        if (!payloadBase64) {
           setError("Nenhum QR Code encontrado na imagem. Tente uma foto mais nítida.");
           return;
         }
-        // Base64 do BYTES do QR (payload), como espera a API
-        const bytes = new TextEncoder().encode(result.text);
-        let binary = "";
-        for (let i = 0; i < bytes.length; i += 0x8000) {
-          binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-        }
-        onPayload(btoa(binary));
+        onPayload(payloadBase64);
       } catch (err) {
         console.error("[qr] falha na decodificação", err);
         setError("Não foi possível ler a imagem. Envie PNG ou JPG nítido.");
