@@ -8,6 +8,7 @@
 
 ## Bloqueado por integração externa (único executor restante)
 - **A052 (recall identificado)**: depende de consulta autorizada a base externa de recalls — não há fonte/feed configurado. As demais regras usam dados declarados na plataforma (preço de referência configurável na condição em A003, comprovante declarado em A014/A091, cerca virtual pela base do veículo em A107), sem afirmar integração real com ANP/OCR/cartões.
+- **Projeto do produto-fonte criado:** [`../RECALL-PROJETO.md`](../RECALL-PROJETO.md) (recall.consulta.dev.br, API aberta sobre a base SENACON/MJSP) + [`../PROMPT-RECALL-IMPLEMENTACAO.md`](../PROMPT-RECALL-IMPLEMENTACAO.md) para outra LLM implementar no zuri-vio.
 
 ## Dependem de contas/credenciais do operador (testes finais ao vivo) — ⏸️ PAUSADO
 
