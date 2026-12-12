@@ -8,6 +8,7 @@ import { assertCanWrite, assertScope, type ActorContext } from "./require-user";
 import { dispatchWebhooksForUser } from "./webhook";
 import { getExpiringItems, expirySummary } from "./expiry";
 import { getFleetSummary } from "./fleet-report";
+import { checkRecall } from "./recall-client";
 import { overTank, priceCentsPerLiter } from "./fleet-math";
 
 /**
@@ -164,6 +165,21 @@ const TOOLS: ToolDef[] = [
     description: "Resumo de faturamento da organização: faturas, cobrado, pago, créditos e saldo em centavos.",
     scope: "billing:manage",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "viofrota.check_recall",
+    description: "Consulta recalls (base Procon-SP via recall.consulta.dev.br) para um veículo da organização, por chassi/marca/modelo/ano.",
+    scope: "frota:read",
+    inputSchema: {
+      type: "object",
+      properties: {
+        vehicle_id: { type: "string" },
+        chassi: { type: "string" },
+        marca_modelo: { type: "string" },
+        ano: { type: "string" },
+      },
+      additionalProperties: false,
+    },
   },
   {
     name: "viofrota.render_consulta_card",
@@ -453,6 +469,23 @@ async function callTool(ctx: ActorContext, name: string, args: Record<string, un
       const paid = sum("payment");
       const credits = sum("credit");
       return { subscriptions, entries, summary: { chargedCents: charged, paidCents: paid, creditsCents: credits, balanceCents: charged - paid - credits } };
+    }
+
+    case "viofrota.check_recall": {
+      let query: { chassi?: string; marcaModelo?: string; anoFabricacao?: string } = {};
+      if (typeof args.vehicle_id === "string" && args.vehicle_id) {
+        const vehicle = await db.getVeiculo(ctx.orgId, args.vehicle_id);
+        if (!vehicle) throw new Error("Veículo não encontrado nesta organização");
+        query = { chassi: vehicle.chassi, marcaModelo: vehicle.marcaModelo, anoFabricacao: vehicle.anoFabricacao };
+      } else {
+        query = {
+          chassi: typeof args.chassi === "string" ? args.chassi : undefined,
+          marcaModelo: typeof args.marca_modelo === "string" ? args.marca_modelo : undefined,
+          anoFabricacao: typeof args.ano === "string" ? args.ano : undefined,
+        };
+      }
+      const recall = await checkRecall(query);
+      return { recall };
     }
 
     case "viofrota.render_consulta_card": {

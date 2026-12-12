@@ -11,6 +11,8 @@ interface Veiculo {
   odometerKm?: number;
   tankCapacityL?: number | null;
   proprietario: string;
+  recallStatus?: string;
+  recallMatches?: number;
 }
 
 interface FuelEntry {
@@ -252,6 +254,11 @@ export default function FrotaPage() {
                 <li key={v.id} className="px-6 py-3 text-sm">
                   <span className="font-bold tracking-widest">{v.placa}</span>{" "}
                   <span className="text-muted-foreground">{v.marcaModelo} · {v.status ?? "available"} · {v.odometerKm ?? 0} km{v.tankCapacityL ? ` · tanque ${v.tankCapacityL}L` : ""}</span>
+                  {v.recallStatus && (
+                    <span className={`ml-2 rounded-full px-2 py-0.5 text-[11px] font-bold ${v.recallStatus === "confirmed" ? "bg-destructive/15 text-destructive" : v.recallStatus === "no_match_in_base" ? "bg-success/15 text-success" : "bg-amber-500/15 text-amber-600 dark:text-amber-400"}`}>
+                      Recall: {v.recallMatches ?? 0} correspondência(s)
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>

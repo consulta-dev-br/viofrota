@@ -32,6 +32,8 @@ export default defineConfig({
         SMTP_HOST: "127.0.0.1",
         SMTP_PORT: "4025",
         SMTP_FROM: "viofrota-e2e <e2e@localhost>",
+        // E2E sempre via SMTP mock (nunca Hyvor real), mesmo com .env.local populado:
+        HYVOR_RELAY_API_KEY: "",
         APP_ORIGIN: "http://127.0.0.1:3100",
       },
     },

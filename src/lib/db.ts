@@ -116,6 +116,9 @@ interface StoredVeiculo {
   requiredCategory?: string;
   baseLat?: number;
   baseLng?: number;
+  recallStatus?: string;
+  recallMatches?: number;
+  recallCheckedAt?: string;
   renavam: string;
   chassi?: string;
   marcaModelo: string;

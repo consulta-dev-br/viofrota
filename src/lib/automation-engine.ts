@@ -3,6 +3,7 @@ import { db, type StoredAutomation, type StoredVeiculo } from "./db";
 import { fuelCycle, type FuelEntryLike } from "./fleet-math";
 import { maintenanceDue } from "./fleet-math";
 import { parseDate } from "./rules";
+import { checkRecall, recallCounts } from "./recall-client";
 import { sha256 } from "./security";
 import type { ActorContext } from "./require-user";
 
@@ -144,6 +145,7 @@ export const AUTOMATION_TEMPLATES: AutomationTemplate[] = [
   { templateId: "A114", name: "Lançamento retroativo", category: "Qualidade", description: "Despesa lançada com competência de meses anteriores.", severity: "medium", entity: "vehicle", defaultConditions: [C("backdated_expenses", "gte", 1)] },
   { templateId: "A116", name: "Falhas de automação", category: "Qualidade", description: "Execuções com erro registradas na organização.", severity: "medium", entity: "org", defaultConditions: [C("automation_error_runs", "gte", 3)] },
   { templateId: "A120", name: "Eficiência trimestral", category: "Inteligência gerencial", description: "Trimestre com dados válidos de consumo (ciclos).", severity: "low", entity: "org", defaultConditions: [C("quarterly_fuel_cycles", "gte", 1)] },
+  { templateId: "A052", name: "Recall identificado", category: "Documentação", description: "API recall.consulta.dev.br (base Procon-SP): correspondência confirmada (chassi/modelo+ano) de recall para o veículo.", severity: "critical", entity: "vehicle", defaultConditions: [C("recall_confirmed_matches", "gte", 1)] },
   { templateId: "A025", name: "Reparo repetido na garantia", category: "Manutenção", description: "Mesmo componente com nova OS concluída em até 90 dias da anterior.", severity: "high", entity: "vehicle", defaultConditions: [C("warranty_repeat_count", "gte", 1)] },
   { templateId: "A079", name: "Checklist inconsistente", category: "Checklist", description: "Mesmo item com resultados conflitantes no último checklist.", severity: "medium", entity: "vehicle", defaultConditions: [C("checklist_inconsistent_count", "gte", 1)] },
 ];
@@ -581,6 +583,30 @@ async function vehicleMetrics(
   metrics.incomplete_incidents = (await db.listIncidents(orgId)).filter(
     (inc) => inc.vehicleId === vehicle.id && inc.franchiseCents == null,
   ).length;
+
+  // Recall (A052): fonte externa recall.consulta.dev.br; falha = insuficiente, nunca "sem recall".
+  try {
+    const recall = await checkRecall({
+      chassi: vehicle.chassi,
+      marcaModelo: vehicle.marcaModelo,
+      anoFabricacao: vehicle.anoFabricacao,
+    });
+    const counts = recallCounts(recall);
+    metrics.recall_confirmed_matches = counts.confirmed;
+    metrics.recall_possible_matches = counts.possible;
+    metrics.recall_total_matches = counts.total;
+    if (vehicle.recallStatus !== recall.status || vehicle.recallMatches !== counts.total) {
+      await db.updateVeiculo(orgId, vehicle.id, {
+        recallStatus: recall.status,
+        recallMatches: counts.total,
+        recallCheckedAt: new Date().toISOString(),
+      }).catch(() => undefined);
+    }
+  } catch {
+    metrics.recall_confirmed_matches = null;
+    metrics.recall_possible_matches = null;
+    metrics.recall_total_matches = null;
+  }
 
   // Telemetria (A104/A105/A111)
   const telemetry = await db.listTelemetryEvents(orgId, vehicle.id);
