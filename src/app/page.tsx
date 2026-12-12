@@ -1,5 +1,6 @@
 import { getCurrentUser } from "@/lib/auth";
 import { Logo } from "@/components/Logo";
+import Reveal from "@/components/Reveal";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
@@ -47,7 +48,7 @@ export default async function HomePage() {
       <section className="relative overflow-hidden bg-slate-950 text-white">
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-0 opacity-60"
+          className="hero-glow pointer-events-none absolute inset-0 opacity-60"
           style={{
             background:
               "radial-gradient(60rem 30rem at 15% -10%, rgba(37,99,235,.45), transparent 60%), radial-gradient(50rem 26rem at 90% 110%, rgba(14,165,233,.35), transparent 60%)",
@@ -72,18 +73,18 @@ export default async function HomePage() {
           </header>
 
           <div className="mt-14 grid items-center gap-12 lg:grid-cols-2">
-            <div>
+            <div className="anim-fade-up">
               <p className="inline-flex items-center gap-2 rounded-full border border-sky-400/30 bg-sky-400/10 px-3 py-1 text-xs font-bold uppercase tracking-widest text-sky-300">
                 <Truck className="h-3.5 w-3.5" aria-hidden /> Gestão ativa de frotas
               </p>
-              <h1 className="mt-5 text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-5xl xl:text-6xl">
+              <h1 className="anim-fade-up mt-5 text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-5xl xl:text-6xl" style={{ animationDelay: "120ms" }}>
                 Sua frota sob controle. <span className="text-sky-400">Sem planilha.</span> Sem documento vencido.
               </h1>
-              <p className="mt-5 max-w-xl text-lg leading-relaxed text-slate-300">
+              <p className="anim-fade-up mt-5 max-w-xl text-lg leading-relaxed text-slate-300" style={{ animationDelay: "240ms" }}>
                 Escaneie a CNH e o CRLV-e, saiba quanto custa cada veículo, receba alertas antes do
                 problema e encaminhe cada ocorrência ao responsável certo — com evidência, prazo e histórico.
               </p>
-              <div className="mt-8 flex flex-wrap gap-3">
+              <div className="anim-fade-up mt-8 flex flex-wrap gap-3" style={{ animationDelay: "360ms" }}>
                 <Link href="/auth" className="inline-flex items-center gap-2 rounded-full bg-sky-500 px-7 py-3.5 font-bold text-white shadow-xl shadow-sky-500/30 transition hover:bg-sky-400">
                   Criar conta grátis <ArrowRight className="h-4 w-4" aria-hidden />
                 </Link>
@@ -91,7 +92,7 @@ export default async function HomePage() {
                   Ver os módulos
                 </a>
               </div>
-              <dl className="mt-10 grid max-w-lg grid-cols-3 gap-4 text-sm">
+              <dl className="anim-fade-up mt-10 grid max-w-lg grid-cols-3 gap-4 text-sm" style={{ animationDelay: "480ms" }}>
                 <div>
                   <dt className="text-slate-400">Regras de automação</dt>
                   <dd className="mt-1 text-2xl font-extrabold">119</dd>
@@ -109,10 +110,10 @@ export default async function HomePage() {
 
             {/* Mockup do dashboard */}
             <div className="relative pb-8">
-              <div className="rounded-3xl border border-white/10 bg-white/5 p-5 shadow-2xl backdrop-blur">
+              <div className="anim-fade-up rounded-3xl border border-white/10 bg-white/5 p-5 shadow-2xl backdrop-blur" style={{ animationDelay: "300ms" }}>
                 <div className="flex items-center justify-between">
                   <p className="font-bold">Central da frota</p>
-                  <span className="rounded-full bg-emerald-400/15 px-2.5 py-1 text-[11px] font-bold text-emerald-300">AO VIVO</span>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/15 px-2.5 py-1 text-[11px] font-bold text-emerald-300"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-300" />AO VIVO</span>
                 </div>
                 <div className="mt-4 grid grid-cols-3 gap-3 text-center">
                   {[
@@ -130,7 +131,7 @@ export default async function HomePage() {
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Consumo — últimos 7 dias</p>
                   <div className="mt-3 flex h-20 items-end gap-1.5" aria-hidden>
                     {[38, 52, 44, 63, 58, 74, 69, 82, 77, 90, 84, 96].map((h, i) => (
-                      <div key={i} className="flex-1 rounded-t-md bg-gradient-to-t from-sky-600 to-sky-400" style={{ height: `${h}%` }} />
+                      <div key={i} className="chart-bar flex-1 rounded-t-md bg-gradient-to-t from-sky-600 to-sky-400" style={{ height: `${h}%`, animationDelay: `${i * 70}ms` }} />
                     ))}
                   </div>
                 </div>
@@ -147,7 +148,7 @@ export default async function HomePage() {
                   </p>
                 </div>
               </div>
-              <div className="absolute -bottom-7 left-6 hidden items-center gap-2 rounded-2xl bg-white px-4 py-3 text-slate-900 shadow-2xl sm:flex">
+              <div className="anim-float absolute -bottom-7 left-6 hidden items-center gap-2 rounded-2xl bg-white px-4 py-3 text-slate-900 shadow-2xl sm:flex">
                 <div className="rounded-xl bg-emerald-100 p-2 text-emerald-700">
                   <Gauge className="h-5 w-5" aria-hidden />
                 </div>
@@ -179,12 +180,14 @@ export default async function HomePage() {
           Do papel para a operação em três passos
         </h2>
         <div className="mt-10 grid gap-4 md:grid-cols-3">
-          {STEPS.map((s) => (
-            <div key={s.step} className="rounded-3xl border border-border bg-card p-7">
+          {STEPS.map((s, i) => (
+            <Reveal key={s.step} delayMs={i * 120}>
+            <div className="h-full rounded-3xl border border-border bg-card p-7 transition hover:-translate-y-1 hover:shadow-xl">
               <p className="text-sm font-extrabold text-accent">{s.step}</p>
               <h3 className="mt-2 text-xl font-extrabold">{s.title}</h3>
               <p className="mt-2 leading-relaxed text-muted-foreground">{s.desc}</p>
             </div>
+            </Reveal>
           ))}
         </div>
       </section>
@@ -197,16 +200,18 @@ export default async function HomePage() {
             Tudo que a operação precisa, num lugar só
           </h2>
           <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {MODULES.map((m) => {
+            {MODULES.map((m, i) => {
               const Icon = m.icon;
               return (
-                <div key={m.title} className="rounded-3xl border border-border bg-card p-6 transition hover:shadow-lg">
+                <Reveal key={m.title} delayMs={(i % 4) * 90}>
+                <div className="h-full rounded-3xl border border-border bg-card p-6 transition duration-300 hover:-translate-y-1 hover:shadow-xl">
                   <span className="inline-flex rounded-2xl bg-accent/10 p-3 text-accent">
                     <Icon className="h-6 w-6" aria-hidden />
                   </span>
                   <h3 className="mt-3 font-extrabold">{m.title}</h3>
                   <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{m.desc}</p>
                 </div>
+                </Reveal>
               );
             })}
           </div>
@@ -215,6 +220,7 @@ export default async function HomePage() {
 
       {/* ── Integrações / agentes ────────────────────────── */}
       <section className="mx-auto max-w-7xl px-4 py-16 md:py-24">
+        <Reveal>
         <div className="grid items-center gap-10 lg:grid-cols-2">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.2em] text-accent">API · Webhooks · MCP</p>
@@ -261,6 +267,7 @@ X-Webhook-Event: document.decoded
             </p>
           </div>
         </div>
+        </Reveal>
       </section>
 
       {/* ── CTA final ────────────────────────────────────── */}
