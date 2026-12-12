@@ -2,7 +2,7 @@
 
 ## Logotipo
 
-Marca em **quadrado arredondado com gradiente azul** (`#0ea5e9 → #2563eb`):
+Marca em **quadrado arredondado com gradiente de pôr-do-sol** (`#f59e0b → #ea580c`):
 o **V desenhado como rota** — traço contínuo que desce e um destino (ponto)
 no topo direito. O "V" é viofrota; a rota é o negócio (frota em movimento).
 
@@ -15,9 +15,10 @@ no topo direito. O "V" é viofrota; a rota é o negócio (frota em movimento).
 
 | Uso | Valor |
 |---|---|
-| Gradiente da marca | `#0ea5e9` (sky-500) → `#2563eb` (blue-600) |
-| Ação primária / links | azul do tema (`--accent`, hsl 217 91% 53%) |
-| Fundo escuro (hero/CTA) | slate-950 com brilhos radiais sky/blue |
+| Gradiente da marca | `#f59e0b` (amber-500) → `#ea580c` (orange-600) |
+| Ação primária / links | laranja do tema (`--accent`, hsl 24 95% 52%) |
+| Fundo escuro (hero/CTA) | stone-950 quente com brilhos radiais laranja/âmbar |
+| Palavra de destaque editorial | serifada itálica âmbar (ex.: "Sem planilha.") |
 | Superfícies | branco/escuro via variáveis `--card` (tema claro/escuro automático) |
 | Sucesso / alerta / erro | verde / âmbar / vermelho do tema |
 

@@ -12,8 +12,8 @@ export function LogoMark({ className = "h-9 w-9" }: { className?: string }) {
     <svg viewBox="0 0 48 48" className={className} role="img" aria-label="viofrota">
       <defs>
         <linearGradient id={`vf-${id}`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#0ea5e9" />
-          <stop offset="100%" stopColor="#2563eb" />
+          <stop offset="0%" stopColor="#f59e0b" />
+          <stop offset="100%" stopColor="#ea580c" />
         </linearGradient>
       </defs>
       <rect width="48" height="48" rx="13" fill={`url(#vf-${id})`} />
