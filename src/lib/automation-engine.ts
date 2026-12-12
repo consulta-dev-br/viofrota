@@ -186,6 +186,7 @@ function daysBetween(from: Date, to: Date): number {
 async function vehicleMetrics(
   orgId: string,
   vehicle: StoredVeiculo,
+  templateId: string,
 ): Promise<Record<string, number | null>> {
   const metrics: Record<string, number | null> = {};
   const fuelAll = await db.listFuelEntries(orgId, vehicle.id);
@@ -585,7 +586,8 @@ async function vehicleMetrics(
   ).length;
 
   // Recall (A052): fonte externa recall.consulta.dev.br; falha = insuficiente, nunca "sem recall".
-  try {
+  // Só consulta a rede quando o template é o A052 (cache de 30 min no cliente).
+  if (templateId === "A052") try {
     const recall = await checkRecall({
       chassi: vehicle.chassi,
       marcaModelo: vehicle.marcaModelo,
@@ -812,7 +814,7 @@ export async function runAutomation(
       ? await db.getVeiculo(ctx.orgId, automation.scopeVehicleId).then((v) => (v ? [v] : []))
       : await db.listVeiculos(ctx.orgId);
     for (const vehicle of vehicles) {
-      entities.push({ id: vehicle.id, vehicle, metrics: await vehicleMetrics(ctx.orgId, vehicle) });
+      entities.push({ id: vehicle.id, vehicle, metrics: await vehicleMetrics(ctx.orgId, vehicle, automation.templateId) });
     }
   }
 
