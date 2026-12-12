@@ -42,7 +42,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           </nav>
           <div className="flex items-center gap-3">
             <OrgSwitcher
-              orgs={db.listOrgsForUser(user.id).map(({ org, role }) => ({ id: org.id, name: org.name, role }))}
+              orgs={(await db.listOrgsForUser(user.id)).map(({ org, role }) => ({ id: org.id, name: org.name, role }))}
               activeOrgId={user.orgId}
             />
             <span className="hidden max-w-40 truncate text-xs text-muted-foreground lg:inline">{user.email}</span>

@@ -6,6 +6,7 @@ services:
     environment:
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3000}
       DATA_DIR: /app/.data
+      DATABASE_URL: ${DATABASE_URL:-}
       VIO_API_URL: ${VIO_API_URL:-https://consulta.dev.br}
       VIO_API_KEY: ${VIO_API_KEY:?configure VIO_API_KEY no .env}
       SESSION_SECRET: ${SESSION_SECRET:?configure SESSION_SECRET no .env}
@@ -24,5 +25,18 @@ services:
       - viofrota-data:/app/.data
     restart: unless-stopped
 
+  # Postgres opcional (multi-instância): docker compose --profile postgres up
+  postgres:
+    image: postgres:16-alpine
+    profiles: ["postgres"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-viofrota}
+      POSTGRES_USER: ${POSTGRES_USER:-viofrota}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?configure POSTGRES_PASSWORD no .env}
+    volumes:
+      - viofrota-pg:/var/lib/postgresql/data
+    restart: unless-stopped
+
 volumes:
   viofrota-data:
+  viofrota-pg:

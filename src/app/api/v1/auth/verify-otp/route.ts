@@ -13,7 +13,7 @@ export async function POST(request: Request) {
     const ipKey = db.rateKey("otp-verify-ip", ip);
     const emailKey = db.rateKey("otp-verify-email", email);
 
-    const rateLimit = db.consumeRateLimits([
+    const rateLimit = await db.consumeRateLimits([
       { key: ipKey, limit: 10, windowMs: FIFTEEN_MINUTES },
       { key: emailKey, limit: 5, windowMs: FIFTEEN_MINUTES },
     ]);
@@ -24,7 +24,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const verification = db.verifyOtp(email, code);
+    const verification = await db.verifyOtp(email, code);
     if (verification !== "valid") {
       return apiResponse(
         {
@@ -36,9 +36,9 @@ export async function POST(request: Request) {
       );
     }
 
-    let user = db.getUserByEmail(email);
+    let user = await db.getUserByEmail(email);
     if (!user) {
-      const creationLimit = db.consumeRateLimits([
+      const creationLimit = await db.consumeRateLimits([
         { key: db.rateKey("account-create-ip", ip), limit: 5, windowMs: ONE_DAY },
       ]);
       if (!creationLimit.allowed) {
@@ -47,10 +47,10 @@ export async function POST(request: Request) {
           { status: 429, headers: { "Retry-After": String(creationLimit.resetSeconds) } },
         );
       }
-      user = db.createUser(email);
+      user = await db.createUser(email);
     }
 
-    db.revokeAllSessions(user.id);
+    await db.revokeAllSessions(user.id);
     await createSession(user.id);
 
     return apiResponse({ success: true, user: { id: user.id, email: user.email }, message: "Login realizado com sucesso" });

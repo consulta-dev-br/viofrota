@@ -13,7 +13,7 @@ export async function GET(request: Request) {
   try {
     const user = await requireUser(request);
     assertScope(user, "checkin:read");
-    return apiResponse({ success: true, checkins: db.listCheckins(user.orgId) });
+    return apiResponse({ success: true, checkins: await db.listCheckins(user.orgId) });
   } catch (error) {
     return errorResponse(error);
   }
@@ -36,7 +36,7 @@ export async function POST(request: Request) {
     const result = await decodePayload(payload_base64, true);
 
     if (!result.success) {
-      db.saveConsulta({
+      await db.saveConsulta({
         orgId: user.orgId,
         userId: user.id,
         fluxo: "checkin",
@@ -63,7 +63,7 @@ export async function POST(request: Request) {
           .filter(Boolean)
           .join(" | ") || "Regra não atendida";
 
-    const record = db.saveCheckin({
+    const record = await db.saveCheckin({
       orgId: user.orgId,
       userId: user.id,
       nome: validation.nome || "não identificado",
@@ -74,7 +74,7 @@ export async function POST(request: Request) {
       photoFile,
     });
 
-    db.saveConsulta({
+    await db.saveConsulta({
       orgId: user.orgId,
       userId: user.id,
       fluxo: "checkin",
@@ -104,7 +104,7 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     if (error instanceof VioClientError && user) {
-      db.saveConsulta({
+      await db.saveConsulta({
         orgId: user.orgId,
         userId: user.id,
         fluxo: "checkin",

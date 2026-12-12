@@ -13,7 +13,7 @@ export async function POST(request: Request) {
     const ipKey = db.rateKey("otp-request-ip", ip);
     const emailKey = db.rateKey("otp-request-email", email);
 
-    const rateLimit = db.consumeRateLimits([
+    const rateLimit = await db.consumeRateLimits([
       { key: ipKey, limit: 5, windowMs: FIFTEEN_MINUTES },
       { key: emailKey, limit: 3, windowMs: FIFTEEN_MINUTES },
     ]);
@@ -25,11 +25,11 @@ export async function POST(request: Request) {
     }
 
     const code = generateOtp();
-    db.saveOtp(email, code);
+    await db.saveOtp(email, code);
     try {
       await sendOtpEmail(email, code);
     } catch (error) {
-      db.deleteOtp(email);
+      await db.deleteOtp(email);
       console.error("[auth] falha ao entregar OTP:", error instanceof Error ? error.message : "erro desconhecido");
       throw new ApiError(503, "EMAIL_UNAVAILABLE", "Serviço de e-mail temporariamente indisponível");
     }

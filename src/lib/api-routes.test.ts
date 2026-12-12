@@ -112,8 +112,8 @@ afterAll(async () => {
 });
 
 async function loginAs(email: string) {
-  const user = db.getUserByEmail(email) ?? db.createUser(email);
-  const token = db.createSession(user.id);
+  const user = (await db.getUserByEmail(email)) ?? (await db.createUser(email));
+  const token = await db.createSession(user.id);
   const jar = await cookies();
   jar.set("vf_session", token);
   return user;
@@ -284,7 +284,7 @@ describe("OTP ponta a ponta", () => {
     }
     // A 6ª chamada pela rota cai primeiro no rate-limit por e-mail (5/15min);
     // o bloqueio por tentativas fica na camada de dados:
-    expect(db.verifyOtp("lock@exemplo.com", code!)).toBe("locked");
+    expect(await db.verifyOtp("lock@exemplo.com", code!)).toBe("locked");
   });
 });
 

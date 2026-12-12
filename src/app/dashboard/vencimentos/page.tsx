@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 interface Item {
   kind: string;
@@ -25,20 +25,18 @@ export default function VencimentosPage() {
   const [loading, setLoading] = useState(true);
   const [digestMsg, setDigestMsg] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
       const res = await fetch(`/api/v1/alerts/vencimentos?dias=${encodeURIComponent(dias)}`);
       const data = await res.json();
-      if (data.success) setItems(data.items);
-    } finally {
-      setLoading(false);
-    }
+      if (!cancelled && data.success) setItems(data.items);
+      if (!cancelled) setLoading(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [dias]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   async function sendDigest() {
     setDigestMsg(null);

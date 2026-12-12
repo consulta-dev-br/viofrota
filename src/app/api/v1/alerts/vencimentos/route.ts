@@ -1,4 +1,3 @@
-import { db } from "@/lib/db";
 import { getExpiringItems, expirySummary } from "@/lib/expiry";
 import { sendTextEmail } from "@/lib/mail";
 import { ApiError, apiResponse, errorResponse } from "@/lib/request-security";
@@ -13,7 +12,7 @@ export async function GET(request: Request) {
   try {
     const user = await requireUser(request);
     assertScope(user, "consultas:read");
-    const items = getExpiringItems(user.orgId, windowDays(request.url));
+    const items = await getExpiringItems(user.orgId, windowDays(request.url));
     return apiResponse({ success: true, items, summary: expirySummary(items) });
   } catch (error) {
     return errorResponse(error);
@@ -32,7 +31,7 @@ export async function POST(request: Request) {
       throw new ApiError(403, "FORBIDDEN_ROLE", "Papel visualizador não pode disparar alertas");
     }
     assertScope(user, "consultas:read");
-    const items = getExpiringItems(user.orgId, windowDays(request.url));
+    const items = await getExpiringItems(user.orgId, windowDays(request.url));
     const summary = expirySummary(items);
     if (!items.length) {
       return apiResponse({ success: true, sent: false, reason: "NO_ITEMS", summary });

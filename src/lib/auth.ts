@@ -11,7 +11,7 @@ function cookieName(): string {
 export { generateOtp };
 
 export async function createSession(userId: string, ttlSeconds = SESSION_TTL_SECONDS): Promise<string> {
-  const token = db.createSession(userId, ttlSeconds);
+  const token = await db.createSession(userId, ttlSeconds);
   const cookieStore = await cookies();
   cookieStore.set(cookieName(), token, {
     httpOnly: true,
@@ -38,7 +38,7 @@ export async function getCurrentUser(): Promise<{
 } | null> {
   const token = await getSessionToken();
   if (!token) return null;
-  const ctx = db.getSessionContext(token);
+  const ctx = await db.getSessionContext(token);
   if (!ctx) return null;
   return { id: ctx.user.id, email: ctx.user.email, createdAt: ctx.user.createdAt, orgId: ctx.orgId, role: ctx.role };
 }
@@ -46,6 +46,6 @@ export async function getCurrentUser(): Promise<{
 export async function revokeCurrentSession(): Promise<void> {
   const cookieStore = await cookies();
   const token = cookieStore.get(cookieName())?.value;
-  if (token) db.revokeSession(token);
+  if (token) await db.revokeSession(token);
   cookieStore.delete(cookieName());
 }

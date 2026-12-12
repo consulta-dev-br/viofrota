@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { Pool } from "pg";
 import { hashOtp, randomId, randomToken, safeEqual, sha256 } from "./security";
 import { decryptString, encryptString, isEncrypted } from "./encryption";
 import { pruneUnreferencedPhotos } from "./photos";
@@ -251,7 +252,7 @@ function openDatabase(): DatabaseSync {
   return database;
 }
 
-function writeSnapshot(serialized: string): void {
+function writeSqliteSnapshot(serialized: string): void {
   const database = openDatabase();
   try {
     database.exec("BEGIN IMMEDIATE");
@@ -270,7 +271,7 @@ function writeSnapshot(serialized: string): void {
   }
 }
 
-function readSnapshot(): string | null {
+function readSqliteSnapshot(): string | null {
   if (!fs.existsSync(sqliteFile())) return null;
   const database = openDatabase();
   try {
@@ -424,8 +425,69 @@ function applyLegacyOrgMigration(data: DatabaseSchema): void {
   for (const d of data.webhookDeliveries) if (!d.orgId) d.orgId = orgOfUser(d.userId) ?? "";
 }
 
-function loadDB(): DatabaseSchema {
-  const snapshot = readSnapshot();
+let pgPool: Pool | null = null;
+
+function postgresEnabled(): boolean {
+  return Boolean(process.env.DATABASE_URL);
+}
+
+function pgTable(): string {
+  const table = process.env.VIOFROTA_PG_TABLE || "viofrota_state";
+  if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(table)) throw new Error("VIOFROTA_PG_TABLE inválido");
+  return table;
+}
+
+function getPgPool(): Pool {
+  if (!pgPool) pgPool = new Pool({ connectionString: process.env.DATABASE_URL });
+  return pgPool;
+}
+
+async function ensurePgTable(): Promise<void> {
+  await getPgPool().query(
+    `CREATE TABLE IF NOT EXISTS ${pgTable()} (
+       id INTEGER PRIMARY KEY CHECK (id = 1),
+       payload TEXT NOT NULL,
+       updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+     )`,
+  );
+}
+
+async function readPgSnapshot(): Promise<string | null> {
+  await ensurePgTable();
+  const { rows } = await getPgPool().query<{ payload: string }>(`SELECT payload FROM ${pgTable()} WHERE id = 1`);
+  return rows[0]?.payload ?? null;
+}
+
+async function writePgSnapshot(serialized: string): Promise<void> {
+  await ensurePgTable();
+  const client = await getPgPool().connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      `INSERT INTO ${pgTable()} (id, payload, updated_at) VALUES (1, $1, now())
+       ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, updated_at = now()`,
+      [serialized],
+    );
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function readSnapshotAsync(): Promise<string | null> {
+  return postgresEnabled() ? readPgSnapshot() : readSqliteSnapshot();
+}
+
+async function writeSnapshotAsync(serialized: string): Promise<void> {
+  if (postgresEnabled()) await writePgSnapshot(serialized);
+  else writeSqliteSnapshot(serialized);
+}
+
+async function loadDB(): Promise<DatabaseSchema> {
+  const snapshot = await readSnapshotAsync();
   if (snapshot !== null) {
     const data = deserializeState(snapshot);
     applyLegacyOrgMigration(data);
@@ -436,15 +498,23 @@ function loadDB(): DatabaseSchema {
     // Corrupção NÃO vira "banco vazio": falhar fechado preserva o arquivo.
     const legacy = deserializeState(fs.readFileSync(legacyFile(), "utf8"));
     applyLegacyOrgMigration(legacy);
-    writeSnapshot(serializeState(legacy));
+    await writeSnapshotAsync(serializeState(legacy));
     archiveLegacyJson();
     return legacy;
   }
   return structuredClone(EMPTY);
 }
 
-function saveDB(data: DatabaseSchema): void {
-  writeSnapshot(serializeState(data));
+async function saveDB(data: DatabaseSchema): Promise<void> {
+  await writeSnapshotAsync(serializeState(data));
+}
+
+/** Encerra o pool (testes/limpeza). */
+export async function closeDatabase(): Promise<void> {
+  if (pgPool) {
+    await pgPool.end();
+    pgPool = null;
+  }
 }
 
 function referencedPhotos(data: DatabaseSchema): Set<string> {
@@ -469,34 +539,34 @@ const OTP_TTL_MS = 10 * 60 * 1000;
 
 export const db = {
   // ── Usuários / sessões ─────────────────────────────
-  getUserByEmail(email: string): StoredUser | null {
+  async getUserByEmail(email: string): Promise<StoredUser | null> {
     const normalized = email.trim().toLowerCase();
     const emailHash = sha256(normalized);
-    return loadDB().users.find((u) => u.emailHash === emailHash || u.email === normalized) ?? null;
+    return (await loadDB()).users.find((u) => u.emailHash === emailHash || u.email === normalized) ?? null;
   },
 
-  createUser(email: string): StoredUser {
-    const data = loadDB();
+  async createUser(email: string): Promise<StoredUser> {
+    const data = await loadDB();
     const user: StoredUser = {
       id: randomId("usr"),
       email: email.trim().toLowerCase(),
       createdAt: new Date().toISOString(),
     };
     data.users.push(user);
-    saveDB(data);
+    await saveDB(data);
     return user;
   },
 
   /** Garante a organização pessoal (admin) do usuário; vincula convites por e-mail. */
-  getOrCreatePersonalOrg(user: StoredUser): StoredOrg {
-    const data = loadDB();
+  async getOrCreatePersonalOrg(user: StoredUser): Promise<StoredOrg> {
+    const data = await loadDB();
     const org = ensurePersonalOrg(data, user);
-    saveDB(data);
+    await saveDB(data);
     return org;
   },
 
-  listOrgsForUser(userId: string): Array<{ org: StoredOrg; role: OrgRole }> {
-    const data = loadDB();
+  async listOrgsForUser(userId: string): Promise<Array<{ org: StoredOrg; role: OrgRole }>> {
+    const data = await loadDB();
     const user = data.users.find((u) => u.id === userId);
     if (!user) return [];
     const emailHash = sha256(user.email.trim().toLowerCase());
@@ -508,8 +578,8 @@ export const db = {
       });
   },
 
-  getMembership(orgId: string, userId: string): StoredMembership | null {
-    const data = loadDB();
+  async getMembership(orgId: string, userId: string): Promise<StoredMembership | null> {
+    const data = await loadDB();
     const user = data.users.find((u) => u.id === userId);
     const emailHash = user ? sha256(user.email.trim().toLowerCase()) : "";
     return (
@@ -519,8 +589,8 @@ export const db = {
     );
   },
 
-  createOrg(ownerId: string, ownerEmail: string, name: string): StoredOrg {
-    const data = loadDB();
+  async createOrg(ownerId: string, ownerEmail: string, name: string): Promise<StoredOrg> {
+    const data = await loadDB();
     const org: StoredOrg = {
       id: randomId("org"),
       name: name.trim().slice(0, 80) || "Minha frota",
@@ -537,12 +607,12 @@ export const db = {
       role: "admin",
       createdAt: new Date().toISOString(),
     });
-    saveDB(data);
+    await saveDB(data);
     return org;
   },
 
-  addMember(orgId: string, email: string, role: OrgRole): StoredMembership {
-    const data = loadDB();
+  async addMember(orgId: string, email: string, role: OrgRole): Promise<StoredMembership> {
+    const data = await loadDB();
     const normalized = email.trim().toLowerCase();
     const emailHash = sha256(normalized);
     const linkedUser = data.users.find((u) => u.email === normalized || u.emailHash === emailHash);
@@ -550,7 +620,7 @@ export const db = {
     if (existing) {
       existing.role = role;
       if (linkedUser) existing.userId = linkedUser.id;
-      saveDB(data);
+      await saveDB(data);
       return existing;
     }
     const record: StoredMembership = {
@@ -563,18 +633,18 @@ export const db = {
       createdAt: new Date().toISOString(),
     };
     data.memberships.push(record);
-    saveDB(data);
+    await saveDB(data);
     return record;
   },
 
-  listMembers(orgId: string): StoredMembership[] {
-    return loadDB()
+  async listMembers(orgId: string): Promise<StoredMembership[]> {
+    return (await loadDB())
       .memberships.filter((m) => m.orgId === orgId)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   },
 
-  createSession(userId: string, ttlSeconds = 7 * 24 * 60 * 60, orgId?: string): string {
-    const data = loadDB();
+  async createSession(userId: string, ttlSeconds = 7 * 24 * 60 * 60, orgId?: string): Promise<string> {
+    const data = await loadDB();
     const user = data.users.find((u) => u.id === userId);
     let activeOrgId = orgId;
     if (user) {
@@ -589,17 +659,17 @@ export const db = {
       expiresAt: Date.now() + ttlSeconds * 1000,
     });
     data.sessions = data.sessions.filter((s) => s.expiresAt > Date.now());
-    saveDB(data);
+    await saveDB(data);
     return token;
   },
 
-  getUserBySessionToken(token: string): StoredUser | null {
-    const ctx = db.getSessionContext(token);
+  async getUserBySessionToken(token: string): Promise<StoredUser | null> {
+    const ctx = await db.getSessionContext(token);
     return ctx?.user ?? null;
   },
 
-  getSessionContext(token: string): { user: StoredUser; orgId: string; role: OrgRole } | null {
-    const data = loadDB();
+  async getSessionContext(token: string): Promise<{ user: StoredUser; orgId: string; role: OrgRole } | null> {
+    const data = await loadDB();
     const tokenHash = sha256(token);
     const session = data.sessions.find((s) => s.tokenHash === tokenHash && s.expiresAt > Date.now());
     if (!session) return null;
@@ -613,68 +683,68 @@ export const db = {
     return { user, orgId: membership.orgId, role: membership.role };
   },
 
-  setSessionOrg(token: string, orgId: string): boolean {
-    const data = loadDB();
+  async setSessionOrg(token: string, orgId: string): Promise<boolean> {
+    const data = await loadDB();
     const tokenHash = sha256(token);
     const session = data.sessions.find((s) => s.tokenHash === tokenHash && s.expiresAt > Date.now());
     if (!session) return false;
     session.orgId = orgId;
-    saveDB(data);
+    await saveDB(data);
     return true;
   },
 
-  revokeSession(token: string): void {
-    const data = loadDB();
+  async revokeSession(token: string): Promise<void> {
+    const data = await loadDB();
     const tokenHash = sha256(token);
     data.sessions = data.sessions.filter((s) => s.tokenHash !== tokenHash);
-    saveDB(data);
+    await saveDB(data);
   },
 
-  revokeAllSessions(userId: string): void {
-    const data = loadDB();
+  async revokeAllSessions(userId: string): Promise<void> {
+    const data = await loadDB();
     data.sessions = data.sessions.filter((s) => s.userId !== userId);
-    saveDB(data);
+    await saveDB(data);
   },
 
   // ── API keys (clientes/agentes externos) ───────────
-  createApiKey(input: Omit<StoredApiKey, "id" | "createdAt" | "lastUsedAt">): StoredApiKey {
-    const data = loadDB();
+  async createApiKey(input: Omit<StoredApiKey, "id" | "createdAt" | "lastUsedAt">): Promise<StoredApiKey> {
+    const data = await loadDB();
     const record: StoredApiKey = { ...input, id: randomId("key"), createdAt: new Date().toISOString() };
     data.apiKeys.push(record);
-    saveDB(data);
+    await saveDB(data);
     return record;
   },
 
-  getApiKeyByHash(keyHash: string): StoredApiKey | null {
-    return loadDB().apiKeys.find((k) => k.keyHash === keyHash) ?? null;
+  async getApiKeyByHash(keyHash: string): Promise<StoredApiKey | null> {
+    return (await loadDB()).apiKeys.find((k) => k.keyHash === keyHash) ?? null;
   },
 
-  listApiKeys(orgId: string): StoredApiKey[] {
-    return loadDB()
+  async listApiKeys(orgId: string): Promise<StoredApiKey[]> {
+    return (await loadDB())
       .apiKeys.filter((k) => k.orgId === orgId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   },
 
-  revokeApiKey(orgId: string, id: string): boolean {
-    const data = loadDB();
+  async revokeApiKey(orgId: string, id: string): Promise<boolean> {
+    const data = await loadDB();
     const key = data.apiKeys.find((k) => k.id === id && k.orgId === orgId);
     if (!key) return false;
     key.active = false;
-    saveDB(data);
+    await saveDB(data);
     return true;
   },
 
-  touchApiKey(id: string): void {
-    const data = loadDB();
+  async touchApiKey(id: string): Promise<void> {
+    const data = await loadDB();
     const key = data.apiKeys.find((k) => k.id === id);
     if (!key) return;
     key.lastUsedAt = new Date().toISOString();
-    saveDB(data);
+    await saveDB(data);
   },
 
   // ── OTP ────────────────────────────────────────────
-  saveOtp(email: string, code: string): void {
-    const data = loadDB();
+  async saveOtp(email: string, code: string): Promise<void> {
+    const data = await loadDB();
     const emailHash = sha256(email.trim().toLowerCase());
     data.otps = data.otps.filter((o) => o.emailHash !== emailHash);
     data.otps.push({
@@ -683,44 +753,44 @@ export const db = {
       expiresAt: Date.now() + OTP_TTL_MS,
       attempts: 0,
     });
-    saveDB(data);
+    await saveDB(data);
   },
 
-  verifyOtp(email: string, code: string): "valid" | "expired" | "invalid" | "locked" {
-    const data = loadDB();
+  async verifyOtp(email: string, code: string): Promise<"valid" | "expired" | "invalid" | "locked"> {
+    const data = await loadDB();
     const emailHash = sha256(email.trim().toLowerCase());
     const record = data.otps.find((o) => o.emailHash === emailHash);
     if (!record) return "invalid";
     if (record.expiresAt < Date.now()) {
       data.otps = data.otps.filter((o) => o.emailHash !== emailHash);
-      saveDB(data);
+      await saveDB(data);
       return "expired";
     }
     if (record.attempts >= 5) {
       data.otps = data.otps.filter((o) => o.emailHash !== emailHash);
-      saveDB(data);
+      await saveDB(data);
       return "locked";
     }
     record.attempts += 1;
     if (!safeEqual(record.codeHash, hashOtp(code))) {
-      saveDB(data);
+      await saveDB(data);
       return "invalid";
     }
     data.otps = data.otps.filter((o) => o.emailHash !== emailHash);
-    saveDB(data);
+    await saveDB(data);
     return "valid";
   },
 
-  deleteOtp(email: string): void {
-    const data = loadDB();
+  async deleteOtp(email: string): Promise<void> {
+    const data = await loadDB();
     const emailHash = sha256(email.trim().toLowerCase());
     data.otps = data.otps.filter((o) => o.emailHash !== emailHash);
-    saveDB(data);
+    await saveDB(data);
   },
 
   // ── Rate limit (janela fixa, transacional) ─────────
-  consumeRateLimits(rules: { key: string; limit: number; windowMs: number }[]): { allowed: boolean; resetSeconds: number } {
-    const data = loadDB();
+  async consumeRateLimits(rules: { key: string; limit: number; windowMs: number }[]): Promise<{ allowed: boolean; resetSeconds: number }> {
+    const data = await loadDB();
     const now = Date.now();
     let resetSeconds = 0;
     let allowed = true;
@@ -735,7 +805,7 @@ export const db = {
       for (const [key, value] of Object.entries(data.rateLimits)) {
         if (value.resetAt < now) delete data.rateLimits[key];
       }
-      saveDB(data);
+      await saveDB(data);
       return { allowed: false, resetSeconds };
     }
     for (const rule of rules) {
@@ -751,7 +821,7 @@ export const db = {
     for (const [key, value] of Object.entries(data.rateLimits)) {
       if (value.resetAt < now) delete data.rateLimits[key];
     }
-    saveDB(data);
+    await saveDB(data);
     return { allowed: true, resetSeconds };
   },
 
@@ -760,83 +830,83 @@ export const db = {
   },
 
   // ── Motoristas (CNH/CIN) — escopo: organização ─────
-  listMotoristas(orgId: string): StoredMotorista[] {
-    return loadDB()
+  async listMotoristas(orgId: string): Promise<StoredMotorista[]> {
+    return (await loadDB())
       .motoristas.filter((m) => m.orgId === orgId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   },
 
-  saveMotorista(motorista: Omit<StoredMotorista, "id" | "createdAt">): StoredMotorista {
-    const data = loadDB();
+  async saveMotorista(motorista: Omit<StoredMotorista, "id" | "createdAt">): Promise<StoredMotorista> {
+    const data = await loadDB();
     const record: StoredMotorista = { ...motorista, id: randomId("moto"), createdAt: new Date().toISOString() };
     data.motoristas.push(record);
-    saveDB(data);
+    await saveDB(data);
     return record;
   },
 
-  deleteMotorista(orgId: string, id: string): boolean {
-    const data = loadDB();
+  async deleteMotorista(orgId: string, id: string): Promise<boolean> {
+    const data = await loadDB();
     const target = data.motoristas.find((m) => m.id === id && m.orgId === orgId);
     if (!target) return false;
     data.motoristas = data.motoristas.filter((m) => m.id !== id);
     data.consultas = data.consultas.filter((c) => !(c.orgId === orgId && c.payloadHash === target.payloadHash));
-    saveDB(data);
+    await saveDB(data);
     pruneUnreferencedPhotos(referencedPhotos(data));
     return true;
   },
 
   // ── Veículos (CRLV-e) — escopo: organização ────────
-  listVeiculos(orgId: string): StoredVeiculo[] {
-    return loadDB()
+  async listVeiculos(orgId: string): Promise<StoredVeiculo[]> {
+    return (await loadDB())
       .veiculos.filter((v) => v.orgId === orgId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   },
 
-  saveVeiculo(veiculo: Omit<StoredVeiculo, "id" | "createdAt">): StoredVeiculo {
-    const data = loadDB();
+  async saveVeiculo(veiculo: Omit<StoredVeiculo, "id" | "createdAt">): Promise<StoredVeiculo> {
+    const data = await loadDB();
     const record: StoredVeiculo = { ...veiculo, id: randomId("veic"), createdAt: new Date().toISOString() };
     data.veiculos.push(record);
-    saveDB(data);
+    await saveDB(data);
     return record;
   },
 
-  deleteVeiculo(orgId: string, id: string): boolean {
-    const data = loadDB();
+  async deleteVeiculo(orgId: string, id: string): Promise<boolean> {
+    const data = await loadDB();
     const target = data.veiculos.find((v) => v.id === id && v.orgId === orgId);
     if (!target) return false;
     data.veiculos = data.veiculos.filter((v) => v.id !== id);
     data.consultas = data.consultas.filter((c) => !(c.orgId === orgId && c.payloadHash === target.payloadHash));
-    saveDB(data);
+    await saveDB(data);
     pruneUnreferencedPhotos(referencedPhotos(data));
     return true;
   },
 
   // ── Check-in / portaria — escopo: organização ──────
-  listCheckins(orgId: string): StoredCheckin[] {
-    return loadDB()
+  async listCheckins(orgId: string): Promise<StoredCheckin[]> {
+    return (await loadDB())
       .checkins.filter((c) => c.orgId === orgId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .slice(0, 100);
   },
 
-  saveCheckin(checkin: Omit<StoredCheckin, "id" | "createdAt">): StoredCheckin {
-    const data = loadDB();
+  async saveCheckin(checkin: Omit<StoredCheckin, "id" | "createdAt">): Promise<StoredCheckin> {
+    const data = await loadDB();
     const record: StoredCheckin = { ...checkin, id: randomId("ckin"), createdAt: new Date().toISOString() };
     data.checkins.push(record);
-    saveDB(data);
+    await saveDB(data);
     return record;
   },
 
   // ── Histórico de consultas — escopo: organização ───
-  listConsultas(orgId: string, limit = 50): StoredConsulta[] {
-    return loadDB()
+  async listConsultas(orgId: string, limit = 50): Promise<StoredConsulta[]> {
+    return (await loadDB())
       .consultas.filter((c) => c.orgId === orgId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .slice(0, Math.min(limit, 200));
   },
 
-  saveConsulta(consulta: Omit<StoredConsulta, "id" | "createdAt">): StoredConsulta {
-    const data = loadDB();
+  async saveConsulta(consulta: Omit<StoredConsulta, "id" | "createdAt">): Promise<StoredConsulta> {
+    const data = await loadDB();
     const record: StoredConsulta = { ...consulta, id: randomId("cons"), createdAt: new Date().toISOString() };
     data.consultas.push(record);
     const cutoff = Date.now() - retentionDays() * 24 * 60 * 60 * 1000;
@@ -852,78 +922,78 @@ export const db = {
       );
       data.consultas = data.consultas.filter((c) => !excess.has(c.id));
     }
-    saveDB(data);
+    await saveDB(data);
     pruneUnreferencedPhotos(referencedPhotos(data));
     return record;
   },
 
   // ── Webhooks de saída — escopo: organização ────────
-  listWebhooks(orgId: string): StoredWebhook[] {
-    return loadDB()
+  async listWebhooks(orgId: string): Promise<StoredWebhook[]> {
+    return (await loadDB())
       .webhooks.filter((w) => w.orgId === orgId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   },
 
-  createWebhook(webhook: Omit<StoredWebhook, "id" | "createdAt" | "lastStatus" | "lastDeliveredAt">): StoredWebhook {
-    const data = loadDB();
+  async createWebhook(webhook: Omit<StoredWebhook, "id" | "createdAt" | "lastStatus" | "lastDeliveredAt">): Promise<StoredWebhook> {
+    const data = await loadDB();
     const record: StoredWebhook = { ...webhook, id: randomId("whk"), createdAt: new Date().toISOString() };
     data.webhooks.push(record);
-    saveDB(data);
+    await saveDB(data);
     return record;
   },
 
-  setWebhookActive(orgId: string, id: string, active: boolean): boolean {
-    const data = loadDB();
+  async setWebhookActive(orgId: string, id: string, active: boolean): Promise<boolean> {
+    const data = await loadDB();
     const target = data.webhooks.find((w) => w.id === id && w.orgId === orgId);
     if (!target) return false;
     target.active = active;
-    saveDB(data);
+    await saveDB(data);
     return true;
   },
 
-  deleteWebhook(orgId: string, id: string): boolean {
-    const data = loadDB();
+  async deleteWebhook(orgId: string, id: string): Promise<boolean> {
+    const data = await loadDB();
     const before = data.webhooks.length;
     data.webhooks = data.webhooks.filter((w) => !(w.id === id && w.orgId === orgId));
-    saveDB(data);
+    await saveDB(data);
     return data.webhooks.length < before;
   },
 
-  touchWebhook(id: string, orgId: string, ok: boolean, statusCode?: number): void {
-    const data = loadDB();
+  async touchWebhook(id: string, orgId: string, ok: boolean, statusCode?: number): Promise<void> {
+    const data = await loadDB();
     const target = data.webhooks.find((w) => w.id === id && w.orgId === orgId);
     if (!target) return;
     target.lastDeliveredAt = new Date().toISOString();
     target.lastStatus = ok ? statusCode ?? 200 : statusCode ?? 0;
-    saveDB(data);
+    await saveDB(data);
   },
 
-  saveWebhookDelivery(delivery: Omit<StoredWebhookDelivery, "createdAt">): StoredWebhookDelivery {
-    const data = loadDB();
+  async saveWebhookDelivery(delivery: Omit<StoredWebhookDelivery, "createdAt">): Promise<StoredWebhookDelivery> {
+    const data = await loadDB();
     const record: StoredWebhookDelivery = { ...delivery, id: delivery.id || randomId("whd"), createdAt: new Date().toISOString() };
     data.webhookDeliveries.push(record);
     if (data.webhookDeliveries.length > 1000) {
       data.webhookDeliveries = data.webhookDeliveries.slice(-1000);
     }
-    saveDB(data);
+    await saveDB(data);
     return record;
   },
 
-  updateWebhookDelivery(
+  async updateWebhookDelivery(
     orgId: string,
     id: string,
     patch: Partial<Pick<StoredWebhookDelivery, "status" | "ok" | "statusCode" | "attempts" | "error" | "nextAttemptAt">>,
-  ): boolean {
-    const data = loadDB();
+  ): Promise<boolean> {
+    const data = await loadDB();
     const record = data.webhookDeliveries.find((d) => d.id === id && d.orgId === orgId);
     if (!record) return false;
     Object.assign(record, patch);
-    saveDB(data);
+    await saveDB(data);
     return true;
   },
 
-  listPendingWebhookDeliveries(orgId: string, nowIso: string): StoredWebhookDelivery[] {
-    return loadDB()
+  async listPendingWebhookDeliveries(orgId: string, nowIso: string): Promise<StoredWebhookDelivery[]> {
+    return (await loadDB())
       .webhookDeliveries.filter(
         (d) =>
           d.orgId === orgId &&
@@ -933,8 +1003,8 @@ export const db = {
       .slice(0, 20);
   },
 
-  listWebhookDeliveries(orgId: string, limit = 30): StoredWebhookDelivery[] {
-    return loadDB()
+  async listWebhookDeliveries(orgId: string, limit = 30): Promise<StoredWebhookDelivery[]> {
+    return (await loadDB())
       .webhookDeliveries.filter((d) => d.orgId === orgId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .slice(0, Math.min(limit, 100));

@@ -111,15 +111,15 @@ const TOOLS: ToolDef[] = [
   },
 ];
 
-function audit(
+async function audit(
   ctx: ActorContext,
   fluxo: "motorista" | "veiculo" | "checkin" | "decode",
   sucesso: boolean,
   campos: Record<string, string>,
   payloadHash: string,
   extra?: { erro?: string; templateName?: string; photoFile?: string; problemas?: string[] },
-): void {
-  db.saveConsulta({
+): Promise<void> {
+  await db.saveConsulta({
     orgId: ctx.orgId,
     userId: ctx.id,
     fluxo,
@@ -150,7 +150,7 @@ async function callTool(ctx: ActorContext, name: string, args: Record<string, un
       const campos = result.success ? toStringFields(result.data || {}) : {};
       const photoFile =
         result.success && result.photo_base64 ? savePhoto(ctx.orgId, payloadHash, result.photo_base64) : undefined;
-      audit(ctx, "decode", result.success, campos, payloadHash, {
+      await audit(ctx, "decode", result.success, campos, payloadHash, {
         erro: result.success ? undefined : result.error,
         templateName: result.metadata?.template_name,
         photoFile,
@@ -172,14 +172,14 @@ async function callTool(ctx: ActorContext, name: string, args: Record<string, un
       const payloadHash = sha256(payloadBase64).slice(0, 32);
       const result = await decodePayload(payloadBase64, true);
       if (!result.success) {
-        audit(ctx, "motorista", false, {}, payloadHash, { erro: result.error || "Falha de decodificação" });
+        await audit(ctx, "motorista", false, {}, payloadHash, { erro: result.error || "Falha de decodificação" });
         return { success: false, error: result.error || "Falha de decodificação" };
       }
       const validation = validateMotorista(result.data || {}, result.metadata?.template_name);
       const campos = toStringFields(result.data || {});
       const photoFile = result.photo_base64 ? savePhoto(ctx.orgId, payloadHash, result.photo_base64) : undefined;
       if (validation.problemas.length > 0) {
-        audit(ctx, "motorista", false, campos, payloadHash, {
+        await audit(ctx, "motorista", false, campos, payloadHash, {
           erro: "Validação recusada",
           templateName: result.metadata?.template_name,
           photoFile,
@@ -192,7 +192,7 @@ async function callTool(ctx: ActorContext, name: string, args: Record<string, un
         }).catch(() => undefined);
         return { success: false, code: "VALIDATION_FAILED", problemas: validation.problemas };
       }
-      const motorista = db.saveMotorista({
+      const motorista = await db.saveMotorista({
         orgId: ctx.orgId,
         userId: ctx.id,
         nome: validation.nome!,
@@ -206,7 +206,7 @@ async function callTool(ctx: ActorContext, name: string, args: Record<string, un
         photoFile,
         templateName: result.metadata?.template_name,
       });
-      audit(ctx, "motorista", true, campos, payloadHash, { templateName: result.metadata?.template_name, photoFile });
+      await audit(ctx, "motorista", true, campos, payloadHash, { templateName: result.metadata?.template_name, photoFile });
       void dispatchWebhooksForUser(ctx.orgId, ctx.id, "document.decoded", {
         fluxo: "motorista",
         template_name: result.metadata?.template_name,
@@ -223,21 +223,21 @@ async function callTool(ctx: ActorContext, name: string, args: Record<string, un
       const payloadHash = sha256(payloadBase64).slice(0, 32);
       const result = await decodePayload(payloadBase64, false);
       if (!result.success) {
-        audit(ctx, "veiculo", false, {}, payloadHash, { erro: result.error || "Falha de decodificação" });
+        await audit(ctx, "veiculo", false, {}, payloadHash, { erro: result.error || "Falha de decodificação" });
         return { success: false, error: result.error || "Falha de decodificação" };
       }
       const placaInformada = typeof args.placa_informada === "string" ? args.placa_informada : undefined;
       const validation = validateVeiculo(result.data || {}, placaInformada);
       const campos = toStringFields(result.data || {});
       if (validation.problemas.length > 0) {
-        audit(ctx, "veiculo", false, campos, payloadHash, {
+        await audit(ctx, "veiculo", false, campos, payloadHash, {
           erro: "Validação recusada",
           templateName: result.metadata?.template_name,
           problemas: validation.problemas,
         });
         return { success: false, code: "VALIDATION_FAILED", problemas: validation.problemas };
       }
-      const veiculo = db.saveVeiculo({
+      const veiculo = await db.saveVeiculo({
         orgId: ctx.orgId,
         userId: ctx.id,
         placa: validation.placa!,
@@ -251,7 +251,7 @@ async function callTool(ctx: ActorContext, name: string, args: Record<string, un
         payloadHash,
         templateName: result.metadata?.template_name,
       });
-      audit(ctx, "veiculo", true, campos, payloadHash, { templateName: result.metadata?.template_name });
+      await audit(ctx, "veiculo", true, campos, payloadHash, { templateName: result.metadata?.template_name });
       return { success: true, veiculo };
     }
 
@@ -260,7 +260,7 @@ async function callTool(ctx: ActorContext, name: string, args: Record<string, un
       const payloadHash = sha256(payloadBase64).slice(0, 32);
       const result = await decodePayload(payloadBase64, true);
       if (!result.success) {
-        audit(ctx, "checkin", false, {}, payloadHash, { erro: result.error || "Falha de decodificação" });
+        await audit(ctx, "checkin", false, {}, payloadHash, { erro: result.error || "Falha de decodificação" });
         return { success: false, error: result.error || "Falha de decodificação" };
       }
       const validation = validateMotorista(result.data || {}, result.metadata?.template_name);
@@ -269,7 +269,7 @@ async function callTool(ctx: ActorContext, name: string, args: Record<string, un
       const nascimento = parseDate(validation.dataNascimento);
       const idade = nascimento ? ageFromDate(nascimento) : null;
       const liberado = validation.problemas.length === 0 && idade !== null && idade >= minAge;
-      const checkin = db.saveCheckin({
+      const checkin = await db.saveCheckin({
         orgId: ctx.orgId,
         userId: ctx.id,
         nome: validation.nome || "não identificado",
@@ -279,7 +279,7 @@ async function callTool(ctx: ActorContext, name: string, args: Record<string, un
         motivo: liberado ? "Regras atendidas" : validation.problemas.join("; ") || "Regra não atendida",
         photoFile,
       });
-      audit(ctx, "checkin", liberado, toStringFields(result.data || {}), payloadHash, {
+      await audit(ctx, "checkin", liberado, toStringFields(result.data || {}), payloadHash, {
         templateName: result.metadata?.template_name,
         photoFile,
       });
@@ -287,22 +287,22 @@ async function callTool(ctx: ActorContext, name: string, args: Record<string, un
     }
 
     case "viofrota.list_motoristas":
-      return { motoristas: db.listMotoristas(ctx.orgId) };
+      return { motoristas: await db.listMotoristas(ctx.orgId) };
 
     case "viofrota.list_consultas": {
       const limit = typeof args.limit === "number" && args.limit > 0 ? Math.min(Math.floor(args.limit), 100) : 20;
-      return { consultas: db.listConsultas(ctx.orgId, limit) };
+      return { consultas: await db.listConsultas(ctx.orgId, limit) };
     }
 
     case "viofrota.list_expiring_documents": {
       const dias = typeof args.dias === "number" && args.dias > 0 ? Math.min(Math.floor(args.dias), 365) : 90;
-      const items = getExpiringItems(ctx.orgId, dias);
+      const items = await getExpiringItems(ctx.orgId, dias);
       return { items, summary: expirySummary(items) };
     }
 
     case "viofrota.render_consulta_card": {
       const consultaId = typeof args.consulta_id === "string" ? args.consulta_id : "";
-      const consulta = db.listConsultas(ctx.orgId, 200).find((c) => c.id === consultaId);
+      const consulta = (await db.listConsultas(ctx.orgId, 200)).find((c) => c.id === consultaId);
       if (!consulta) throw new Error("Consulta não encontrada nesta organização");
       const entries = Object.entries(consulta.campos).slice(0, 12);
       const fieldIds = entries.map((_, i) => `field-${i}`);

@@ -37,9 +37,9 @@ describe("vencimentos", () => {
     expect(expiryLevel(91)).toBe("ok");
   });
 
-  it("lista só a janela, ordena pelo mais urgente e resume", () => {
-    const user = db.createUser("exp@exemplo.com");
-    const org = db.getOrCreatePersonalOrg(user);
+  it("lista só a janela, ordena pelo mais urgente e resume", async () => {
+    const user = await db.createUser("exp@exemplo.com");
+    const org = await db.getOrCreatePersonalOrg(user);
     const base = {
       orgId: org.id,
       userId: user.id,
@@ -48,24 +48,24 @@ describe("vencimentos", () => {
       tipoDocumento: "cnh",
       payloadHash: "h",
     };
-    db.saveMotorista({ ...base, nome: "Vencido", documento: "1", validade: daysFromNow(-5) });
-    db.saveMotorista({ ...base, nome: "Crítico", documento: "2", validade: daysFromNow(10) });
-    db.saveMotorista({ ...base, nome: "Atenção", documento: "3", validade: daysFromNow(60) });
-    db.saveMotorista({ ...base, nome: "Longe", documento: "4", validade: daysFromNow(200) });
-    db.saveMotorista({ ...base, nome: "Sem validade", documento: "5" });
+    await db.saveMotorista({ ...base, nome: "Vencido", documento: "1", validade: daysFromNow(-5) });
+    await db.saveMotorista({ ...base, nome: "Crítico", documento: "2", validade: daysFromNow(10) });
+    await db.saveMotorista({ ...base, nome: "Atenção", documento: "3", validade: daysFromNow(60) });
+    await db.saveMotorista({ ...base, nome: "Longe", documento: "4", validade: daysFromNow(200) });
+    await db.saveMotorista({ ...base, nome: "Sem validade", documento: "5" });
 
-    const items = getExpiringItems(org.id, 90);
+    const items = await getExpiringItems(org.id, 90);
     expect(items.map((i) => i.nome)).toEqual(["Vencido", "Crítico", "Atenção"]);
     expect(items[0].level).toBe("overdue");
     expect(expirySummary(items)).toEqual({ overdue: 1, critical: 1, warning: 1 });
 
-    const narrow = getExpiringItems(org.id, 15);
+    const narrow = await getExpiringItems(org.id, 15);
     expect(narrow.map((i) => i.nome)).toEqual(["Vencido", "Crítico"]);
   });
 
-  it("isolamento por organização", () => {
-    const other = db.createUser("exp2@exemplo.com");
-    const otherOrg = db.getOrCreatePersonalOrg(other);
-    expect(getExpiringItems(otherOrg.id, 365)).toHaveLength(0);
+  it("isolamento por organização", async () => {
+    const other = await db.createUser("exp2@exemplo.com");
+    const otherOrg = await db.getOrCreatePersonalOrg(other);
+    expect(await getExpiringItems(otherOrg.id, 365)).toHaveLength(0);
   });
 });

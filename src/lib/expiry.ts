@@ -22,9 +22,9 @@ export function expiryLevel(daysUntil: number): ExpiryLevel {
 }
 
 /** Itens (CNH/CIN de motoristas) vencendo dentro da janela, do mais urgente primeiro. */
-export function getExpiringItems(orgId: string, withinDays = 90, reference = new Date()): ExpiringItem[] {
+export async function getExpiringItems(orgId: string, withinDays = 90, reference = new Date()): Promise<ExpiringItem[]> {
   const items: ExpiringItem[] = [];
-  for (const m of db.listMotoristas(orgId)) {
+  for (const m of await await db.listMotoristas(orgId)) {
     if (!m.validade) continue;
     const date = parseDate(m.validade);
     if (!date) continue;

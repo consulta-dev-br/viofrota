@@ -55,9 +55,9 @@ describe("webhook HMAC", () => {
   it("entrega com headers corretos, valida a assinatura no receptor e registra a entrega", async () => {
     hits = [];
     failFirst = false;
-    const user = db.createUser("wh@exemplo.com");
-    const org = db.getOrCreatePersonalOrg(user);
-    db.createWebhook({
+    const user = await db.createUser("wh@exemplo.com");
+    const org = await db.getOrCreatePersonalOrg(user);
+    await db.createWebhook({
       orgId: org.id,
       userId: user.id,
       name: "Receptor de teste",
@@ -84,7 +84,7 @@ describe("webhook HMAC", () => {
     // includePhoto=false: a foto não viaja no payload
     expect(hit.rawBody).not.toContain("NAO-DEVE-IR");
 
-    const deliveries = db.listWebhookDeliveries(org.id);
+    const deliveries = await db.listWebhookDeliveries(org.id);
     expect(deliveries).toHaveLength(1);
     expect(deliveries[0].ok).toBe(true);
     expect(deliveries[0].attempts).toBe(1);
@@ -93,24 +93,24 @@ describe("webhook HMAC", () => {
   it("falha vira pending durável com retry agendado; ao vencer, processDue entrega", async () => {
     hits = [];
     failFirst = true;
-    const user = db.getUserByEmail("wh@exemplo.com")!;
-    const org = db.getOrCreatePersonalOrg(user);
+    const user = (await db.getUserByEmail("wh@exemplo.com"))!;
+    const org = await db.getOrCreatePersonalOrg(user);
     const result = await dispatchWebhooksForUser(org.id, user.id, "document.decoded", { fluxo: "veiculo" });
     expect(result).toEqual({ attempted: 1, delivered: 0 });
     expect(hits).toHaveLength(1);
 
-    const pending = db.listWebhookDeliveries(org.id)[0];
+    const pending = (await db.listWebhookDeliveries(org.id))[0];
     expect(pending.status).toBe("pending");
     expect(pending.attempts).toBe(1);
     expect(pending.nextAttemptAt).toBeTruthy();
 
     // Simula a passagem do tempo e roda o worker oportunístico.
-    db.updateWebhookDelivery(org.id, pending.id, { nextAttemptAt: new Date(0).toISOString() });
+    await db.updateWebhookDelivery(org.id, pending.id, { nextAttemptAt: new Date(0).toISOString() });
     const processed = await processDueDeliveries(org.id);
     expect(processed).toEqual({ attempted: 1, delivered: 1 });
     expect(hits).toHaveLength(2);
 
-    const last = db.listWebhookDeliveries(org.id)[0];
+    const last = (await db.listWebhookDeliveries(org.id))[0];
     expect(last.attempts).toBe(2);
     expect(last.ok).toBe(true);
     expect(last.status).toBe("delivered");
@@ -119,10 +119,10 @@ describe("webhook HMAC", () => {
   it("entrega persistida como pending de uma 'queda' é recuperada pela fila", async () => {
     hits = [];
     failFirst = false;
-    const user = db.getUserByEmail("wh@exemplo.com")!;
-    const org = db.getOrCreatePersonalOrg(user);
+    const user = (await db.getUserByEmail("wh@exemplo.com"))!;
+    const org = await db.getOrCreatePersonalOrg(user);
     const snapshot = JSON.stringify({ event: "document.decoded", delivery_id: "recovered-1", data: { fluxo: "decode" } });
-    db.saveWebhookDelivery({
+    await db.saveWebhookDelivery({
       orgId: org.id,
       userId: user.id,
       webhookId: "whk_inexistente",
@@ -149,8 +149,8 @@ describe("webhook HMAC", () => {
   it("não dispara para evento não inscrito", async () => {
     hits = [];
     failFirst = false;
-    const user = db.getUserByEmail("wh@exemplo.com")!;
-    const org = db.getOrCreatePersonalOrg(user);
+    const user = (await db.getUserByEmail("wh@exemplo.com"))!;
+    const org = await db.getOrCreatePersonalOrg(user);
     const result = await dispatchWebhooksForUser(org.id, user.id, "document.rejected", { fluxo: "motorista" });
     expect(result.attempted).toBe(0);
     expect(hits).toHaveLength(0);

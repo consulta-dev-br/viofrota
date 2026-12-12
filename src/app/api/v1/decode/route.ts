@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     const { payload_base64, include_photo_base64 } = await readJson(request, decodeSchema);
     payloadHash = sha256(payload_base64).slice(0, 32);
 
-    const rate = db.consumeRateLimits([
+    const rate = await db.consumeRateLimits([
       { key: db.rateKey("decode-user", user.id), limit: 30, windowMs: 60_000 },
     ]);
     if (!rate.allowed) {
@@ -36,7 +36,7 @@ export async function POST(request: Request) {
     const result = await decodePayload(payload_base64, include_photo_base64);
     const photoFile = result.success && result.photo_base64 ? savePhoto(user.orgId, payloadHash, result.photo_base64) : undefined;
 
-    db.saveConsulta({
+    await db.saveConsulta({
       orgId: user.orgId,
       userId: user.id,
       fluxo: "decode",
@@ -63,7 +63,7 @@ export async function POST(request: Request) {
     );
   } catch (error) {
     if (error instanceof VioClientError && user) {
-      db.saveConsulta({
+      await db.saveConsulta({
         orgId: user.orgId,
         userId: user.id,
         fluxo: "decode",

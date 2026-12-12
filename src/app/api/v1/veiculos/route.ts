@@ -12,7 +12,7 @@ export async function GET(request: Request) {
   try {
     const user = await requireUser(request);
     assertScope(user, "veiculos:read");
-    return apiResponse({ success: true, veiculos: db.listVeiculos(user.orgId) });
+    return apiResponse({ success: true, veiculos: await db.listVeiculos(user.orgId) });
   } catch (error) {
     return errorResponse(error);
   }
@@ -31,7 +31,7 @@ export async function POST(request: Request) {
     const result = await decodePayload(payload_base64, false);
 
     if (!result.success) {
-      db.saveConsulta({
+      await db.saveConsulta({
         orgId: user.orgId,
         userId: user.id,
         fluxo: "veiculo",
@@ -46,7 +46,7 @@ export async function POST(request: Request) {
     const validation = validateVeiculo(result.data || {}, placa_informada);
 
     if (validation.problemas.length > 0) {
-      db.saveConsulta({
+      await db.saveConsulta({
         orgId: user.orgId,
         userId: user.id,
         fluxo: "veiculo",
@@ -75,7 +75,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const record = db.saveVeiculo({
+    const record = await db.saveVeiculo({
       orgId: user.orgId,
       userId: user.id,
       placa: validation.placa!,
@@ -90,7 +90,7 @@ export async function POST(request: Request) {
       templateName: result.metadata?.template_name,
     });
 
-    db.saveConsulta({
+    await db.saveConsulta({
       orgId: user.orgId,
       userId: user.id,
       fluxo: "veiculo",
@@ -111,7 +111,7 @@ export async function POST(request: Request) {
     return apiResponse({ success: true, veiculo: record, validation });
   } catch (error) {
     if (error instanceof VioClientError && user) {
-      db.saveConsulta({
+      await db.saveConsulta({
         orgId: user.orgId,
         userId: user.id,
         fluxo: "veiculo",
@@ -133,7 +133,7 @@ export async function DELETE(request: Request) {
     assertScope(user, "veiculos:write");
     const id = new URL(request.url).searchParams.get("id");
     if (!id) return apiResponse({ success: false, error: "Informe o id" }, { status: 400 });
-    const removed = db.deleteVeiculo(user.orgId, id);
+    const removed = await db.deleteVeiculo(user.orgId, id);
     return apiResponse({ success: removed, message: removed ? "Removido" : "Registro não encontrado" });
   } catch (error) {
     return errorResponse(error);

@@ -70,8 +70,8 @@ afterAll(async () => {
 });
 
 async function loginAs(email: string) {
-  const user = db.getUserByEmail(email) ?? db.createUser(email);
-  const token = db.createSession(user.id);
+  const user = (await db.getUserByEmail(email)) ?? (await db.createUser(email));
+  const token = await db.createSession(user.id);
   const jar = await cookies();
   jar.set("vf_session", token);
   return user;
@@ -91,9 +91,9 @@ function req(url: string, body?: unknown, method = "POST", headers: Record<strin
   });
 }
 
-function makeApiKey(orgId: string, scopes: string[]): string {
+async function makeApiKey(orgId: string, scopes: string[]): Promise<string> {
   const raw = `vfk_${crypto.randomBytes(16).toString("hex")}`;
-  db.createApiKey({
+  await db.createApiKey({
     orgId,
     name: "teste",
     keyHash: sha256(raw),
@@ -108,17 +108,17 @@ function makeApiKey(orgId: string, scopes: string[]): string {
 describe("multi-tenant: organizações, papéis e compartilhamento", () => {
   it("membro convidado enxerga os dados da organização; trocar de org troca o escopo", async () => {
     const owner = await loginAs("dono-mt@exemplo.com");
-    const ownerOrg = db.getOrCreatePersonalOrg(owner);
+    const ownerOrg = await db.getOrCreatePersonalOrg(owner);
     const created = await createMotorista(req("/api/v1/motoristas", { payload_base64: b64("CNH-MT-XXXXXX") }));
     expect(created.status).toBe(200);
 
-    db.addMember(ownerOrg.id, "operador-mt@exemplo.com", "operator");
+    await db.addMember(ownerOrg.id, "operador-mt@exemplo.com", "operator");
     const operator = await loginAs("operador-mt@exemplo.com");
 
     const list = await (await listMotoristas(req("/api/v1/motoristas", undefined, "GET"))).json();
     expect(list.motoristas.some((m: { nome: string }) => m.nome === "Maria MultiTenant")).toBe(true);
 
-    const ownOrg = db.createOrg(operator.id, operator.email, "Frota própria");
+    const ownOrg = await db.createOrg(operator.id, operator.email, "Frota própria");
     const switched = await switchOrg(req("/api/v1/orgs", { org_id: ownOrg.id }, "PATCH"));
     expect(switched.status).toBe(200);
 
@@ -136,9 +136,9 @@ describe("multi-tenant: organizações, papéis e compartilhamento", () => {
   });
 
   it("papel viewer lê, mas não cadastra (403 FORBIDDEN_ROLE)", async () => {
-    const owner = db.getUserByEmail("dono-mt@exemplo.com")!;
-    const ownerOrg = db.getOrCreatePersonalOrg(owner);
-    db.addMember(ownerOrg.id, "viewer-mt@exemplo.com", "viewer");
+    const owner = (await db.getUserByEmail("dono-mt@exemplo.com"))!;
+    const ownerOrg = await db.getOrCreatePersonalOrg(owner);
+    await db.addMember(ownerOrg.id, "viewer-mt@exemplo.com", "viewer");
     await loginAs("viewer-mt@exemplo.com");
 
     const list = await listMotoristas(req("/api/v1/motoristas", undefined, "GET"));
@@ -153,9 +153,9 @@ describe("multi-tenant: organizações, papéis e compartilhamento", () => {
 
 describe("API keys para clientes/agentes", () => {
   it("chave com escopo de leitura consulta; sem escopo de escrita é recusada", async () => {
-    const owner = db.getUserByEmail("dono-mt@exemplo.com")!;
-    const org = db.getOrCreatePersonalOrg(owner);
-    const readKey = makeApiKey(org.id, ["motoristas:read", "consultas:read"]);
+    const owner = (await db.getUserByEmail("dono-mt@exemplo.com"))!;
+    const org = await db.getOrCreatePersonalOrg(owner);
+    const readKey = await makeApiKey(org.id, ["motoristas:read", "consultas:read"]);
 
     await logout();
     const list = await listMotoristas(req("/api/v1/motoristas", undefined, "GET", { "x-api-key": readKey }));
@@ -174,11 +174,11 @@ describe("API keys para clientes/agentes", () => {
     const bad = await listMotoristas(req("/api/v1/motoristas", undefined, "GET", { "x-api-key": "vfk_naoexiste123456" }));
     expect(bad.status).toBe(401);
 
-    const owner = db.getUserByEmail("dono-mt@exemplo.com")!;
-    const org = db.getOrCreatePersonalOrg(owner);
-    const raw = makeApiKey(org.id, ["motoristas:read"]);
-    const keyRecord = db.listApiKeys(org.id).find((k) => k.lastFour === raw.slice(-4))!;
-    db.revokeApiKey(org.id, keyRecord.id);
+    const owner = (await db.getUserByEmail("dono-mt@exemplo.com"))!;
+    const org = await db.getOrCreatePersonalOrg(owner);
+    const raw = await makeApiKey(org.id, ["motoristas:read"]);
+    const keyRecord = (await db.listApiKeys(org.id)).find((k) => k.lastFour === raw.slice(-4))!;
+    await db.revokeApiKey(org.id, keyRecord.id);
     const revoked = await listMotoristas(req("/api/v1/motoristas", undefined, "GET", { "x-api-key": raw }));
     expect(revoked.status).toBe(401);
   });
@@ -186,9 +186,9 @@ describe("API keys para clientes/agentes", () => {
 
 describe("MCP + A2UI", () => {
   it("initialize, tools/list e tools/call criam motorista; render_consulta_card devolve A2UI", async () => {
-    const owner = db.getUserByEmail("dono-mt@exemplo.com")!;
-    const org = db.getOrCreatePersonalOrg(owner);
-    const key = makeApiKey(org.id, ["mcp:tools", "motoristas:write", "motoristas:read", "consultas:read"]);
+    const owner = (await db.getUserByEmail("dono-mt@exemplo.com"))!;
+    const org = await db.getOrCreatePersonalOrg(owner);
+    const key = await makeApiKey(org.id, ["mcp:tools", "motoristas:write", "motoristas:read", "consultas:read"]);
     const headers = { "x-api-key": key };
 
     const init = await (await mcpPost(req("/api/v1/mcp", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } }, "POST", headers))).json();
@@ -230,9 +230,9 @@ describe("MCP + A2UI", () => {
   });
 
   it("chave sem escopo mcp:tools é recusada no endpoint MCP", async () => {
-    const owner = db.getUserByEmail("dono-mt@exemplo.com")!;
-    const org = db.getOrCreatePersonalOrg(owner);
-    const key = makeApiKey(org.id, ["consultas:read"]);
+    const owner = (await db.getUserByEmail("dono-mt@exemplo.com"))!;
+    const org = await db.getOrCreatePersonalOrg(owner);
+    const key = await makeApiKey(org.id, ["consultas:read"]);
     await logout();
     const res = await mcpPost(req("/api/v1/mcp", { jsonrpc: "2.0", id: 9, method: "tools/list" }, "POST", { "x-api-key": key }));
     expect(res.status).toBe(403);

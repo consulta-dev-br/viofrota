@@ -35,7 +35,7 @@ Construído sobre a API do [consulta.dev.br](https://consulta.dev.br), na mesma 
 App (foto/QR) ──payload base64──► viofrota (Next.js) ──X-API-Key──► API consulta.dev.br
                                         │
                                         ├── regras: idade, CPF, placa, vencimento
-                                        ├── persistência (SQLite criptografado em .data/)
+                                        ├── persistência (SQLite local ou Postgres via DATABASE_URL, criptografado)
                                         └── resposta JSON ao painel
 ```
 

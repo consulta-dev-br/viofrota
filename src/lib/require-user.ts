@@ -63,11 +63,11 @@ export async function requireUser(
     if (opts?.sessionOnly) {
       throw new ApiError(403, "SESSION_ONLY", "Esta operação exige sessão (não aceite chave de API)");
     }
-    const key = db.getApiKeyByHash(sha256(presentedKey));
+    const key = await db.getApiKeyByHash(sha256(presentedKey));
     if (!key || !key.active || (key.expiresAt && new Date(key.expiresAt).getTime() < Date.now())) {
       throw new ApiError(401, "INVALID_API_KEY", "API key inválida, revogada ou expirada");
     }
-    db.touchApiKey(key.id);
+    await db.touchApiKey(key.id);
     return {
       id: `api:${key.id}`,
       orgId: key.orgId,

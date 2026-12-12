@@ -28,7 +28,7 @@ async function attemptDelivery(delivery: StoredWebhookDelivery): Promise<boolean
   const url = delivery.url;
   const secret = delivery.secret;
   if (!url || !secret) {
-    db.updateWebhookDelivery(delivery.orgId, delivery.id, {
+    await db.updateWebhookDelivery(delivery.orgId, delivery.id, {
       status: "dead",
       ok: false,
       error: "destino/segredo ausentes na entrega",
@@ -64,7 +64,7 @@ async function attemptDelivery(delivery: StoredWebhookDelivery): Promise<boolean
   }
 
   const exhausted = attempts >= MAX_ATTEMPTS;
-  db.updateWebhookDelivery(delivery.orgId, delivery.id, {
+  await db.updateWebhookDelivery(delivery.orgId, delivery.id, {
     attempts,
     statusCode,
     error: ok ? undefined : errorMessage,
@@ -73,13 +73,13 @@ async function attemptDelivery(delivery: StoredWebhookDelivery): Promise<boolean
     nextAttemptAt:
       !ok && !exhausted ? new Date(Date.now() + BACKOFF_MS[attempts - 1]).toISOString() : undefined,
   });
-  db.touchWebhook(delivery.webhookId, delivery.orgId, ok, statusCode);
+  await db.touchWebhook(delivery.webhookId, delivery.orgId, ok, statusCode);
   return ok;
 }
 
 /** Reprocessa entregas pendentes vencidas da organização (worker oportunístico). */
 export async function processDueDeliveries(orgId: string): Promise<{ attempted: number; delivered: number }> {
-  const due = db.listPendingWebhookDeliveries(orgId, new Date().toISOString());
+  const due = await db.listPendingWebhookDeliveries(orgId, new Date().toISOString());
   let delivered = 0;
   for (const delivery of due) {
     if (await attemptDelivery(delivery)) delivered += 1;
@@ -96,9 +96,7 @@ export async function dispatchWebhooksForUser(
   // Primeiro resolve a fila antiga (recupera pendentes de quedas anteriores).
   await processDueDeliveries(orgId).catch(() => undefined);
 
-  const endpoints = db
-    .listWebhooks(orgId)
-    .filter((w) => w.active && w.events.includes(event));
+  const endpoints = (await db.listWebhooks(orgId)).filter((w) => w.active && w.events.includes(event));
 
   let delivered = 0;
 
@@ -115,7 +113,7 @@ export async function dispatchWebhooksForUser(
     };
 
     // 1) Persiste a intenção (pending) ANTES de enviar — durável a quedas.
-    const record = db.saveWebhookDelivery({
+    const record = await db.saveWebhookDelivery({
       id: deliveryId,
       orgId,
       userId: actorId,

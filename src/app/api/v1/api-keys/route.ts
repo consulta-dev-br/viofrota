@@ -5,7 +5,7 @@ import { createApiKeySchema } from "@/lib/schemas";
 import { assertAdmin, requireUser } from "@/lib/require-user";
 import { sha256 } from "@/lib/security";
 
-function publicKey(k: ReturnType<typeof db.listApiKeys>[number]) {
+function publicKey(k: Awaited<ReturnType<typeof db.listApiKeys>>[number]) {
   return {
     id: k.id,
     name: k.name,
@@ -22,7 +22,7 @@ function publicKey(k: ReturnType<typeof db.listApiKeys>[number]) {
 export async function GET(request: Request) {
   try {
     const user = await requireUser(request, { sessionOnly: true });
-    return apiResponse({ success: true, apiKeys: db.listApiKeys(user.orgId).map(publicKey) });
+    return apiResponse({ success: true, apiKeys: (await db.listApiKeys(user.orgId)).map(publicKey) });
   } catch (error) {
     return errorResponse(error);
   }
@@ -34,7 +34,7 @@ export async function POST(request: Request) {
     assertAdmin(user);
     const { name, scopes } = await readJson(request, createApiKeySchema);
     const rawKey = `vfk_${crypto.randomBytes(32).toString("hex")}`;
-    const record = db.createApiKey({
+    const record = await db.createApiKey({
       orgId: user.orgId,
       name,
       keyHash: sha256(rawKey),
@@ -56,7 +56,7 @@ export async function DELETE(request: Request) {
     assertAdmin(user);
     const id = new URL(request.url).searchParams.get("id");
     if (!id) return apiResponse({ success: false, error: "Informe o id" }, { status: 400 });
-    const revoked = db.revokeApiKey(user.orgId, id);
+    const revoked = await db.revokeApiKey(user.orgId, id);
     return apiResponse({ success: revoked, message: revoked ? "Revogada" : "Chave não encontrada" });
   } catch (error) {
     return errorResponse(error);

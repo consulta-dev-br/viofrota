@@ -79,25 +79,25 @@ describe("fotos", () => {
 });
 
 describe("persistência e exclusão em cascata", () => {
-  it("banco corrompido não vira banco vazio silencioso", () => {
+  it("banco corrompido não vira banco vazio silencioso", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "viofrota-corrupt-"));
     process.env.DATA_DIR = dir;
     try {
       fs.writeFileSync(path.join(dir, "db.json"), "{ inválido", "utf8");
-      expect(() => db.listMotoristas("usr_qualquer")).toThrow();
+      await expect(db.listMotoristas("usr_qualquer")).rejects.toThrow();
     } finally {
       process.env.DATA_DIR = dataDir;
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it("excluir motorista remove consultas do payload e a foto órfã", () => {
-    const user = db.createUser("teste@exemplo.com");
-    const org = db.getOrCreatePersonalOrg(user);
+  it("excluir motorista remove consultas do payload e a foto órfã", async () => {
+    const user = await db.createUser("teste@exemplo.com");
+    const org = await db.getOrCreatePersonalOrg(user);
     const photoFile = savePhoto(user.id, "hashcascade", PNG_BASE64);
     expect(photoFile).toBeDefined();
 
-    const motorista = db.saveMotorista({
+    const motorista = await db.saveMotorista({
       orgId: org.id,
       userId: user.id,
       nome: "Maria Teste",
@@ -108,7 +108,7 @@ describe("persistência e exclusão em cascata", () => {
       payloadHash: "hashcascade",
       photoFile,
     });
-    db.saveConsulta({
+    await db.saveConsulta({
       orgId: org.id,
       userId: user.id,
       fluxo: "motorista",
@@ -118,8 +118,8 @@ describe("persistência e exclusão em cascata", () => {
       photoFile,
     });
 
-    expect(db.deleteMotorista(org.id, motorista.id)).toBe(true);
-    expect(db.listConsultas(org.id).some((c) => c.payloadHash === "hashcascade")).toBe(false);
+    expect(await db.deleteMotorista(org.id, motorista.id)).toBe(true);
+    expect((await db.listConsultas(org.id)).some((c) => c.payloadHash === "hashcascade")).toBe(false);
     expect(fs.existsSync(path.join(dataDir, "photos", photoFile!))).toBe(false);
   });
 });
@@ -147,12 +147,12 @@ describe("criptografia em repouso + SQLite", () => {
 
   it("PII e foto não ficam em claro no disco; foto volta descriptografada", async () => {
     const { readPhoto } = await import("./photos");
-    const user = db.createUser("sigilo@exemplo.com");
-    const org = db.getOrCreatePersonalOrg(user);
+    const user = await db.createUser("sigilo@exemplo.com");
+    const org = await db.getOrCreatePersonalOrg(user);
     const photoFile = savePhoto(user.id, "hashsigilo", PNG_BASE64);
     expect(photoFile).toBeDefined();
 
-    db.saveMotorista({
+    await db.saveMotorista({
       orgId: org.id,
       userId: user.id,
       nome: "Nome Sigiloso",
@@ -179,7 +179,7 @@ describe("criptografia em repouso + SQLite", () => {
     expect(restored?.subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
   });
 
-  it("migra db.json legado para SQLite e arquiva o legado", () => {
+  it("migra db.json legado para SQLite e arquiva o legado", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "viofrota-legacy-"));
     const legacy = {
       users: [{ id: "usr_legado", email: "legado@exemplo.com", createdAt: "2026-01-01T00:00:00.000Z" }],
@@ -204,14 +204,14 @@ describe("criptografia em repouso + SQLite", () => {
     fs.writeFileSync(path.join(dir, "db.json"), JSON.stringify(legacy), "utf8");
     process.env.DATA_DIR = dir;
     try {
-      const orgId = db.listOrgsForUser("usr_legado")[0].org.id;
-      const list = db.listMotoristas(orgId);
+      const orgId = (await db.listOrgsForUser("usr_legado"))[0].org.id;
+      const list = await db.listMotoristas(orgId);
       expect(list).toHaveLength(1);
       expect(list[0].nome).toBe("Legado Silva");
       expect(fs.existsSync(path.join(dir, "db.sqlite"))).toBe(true);
       expect(fs.existsSync(path.join(dir, "db.json"))).toBe(false);
       expect(fs.existsSync(path.join(dir, "db.json.migrated"))).toBe(true);
-      expect(db.getUserByEmail("legado@exemplo.com")?.id).toBe("usr_legado");
+      expect((await db.getUserByEmail("legado@exemplo.com"))?.id).toBe("usr_legado");
     } finally {
       process.env.DATA_DIR = dataDir;
       fs.rmSync(dir, { recursive: true, force: true });
