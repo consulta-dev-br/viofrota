@@ -20,6 +20,8 @@ interface Delivery {
   webhookId: string;
   event: string;
   ok: boolean;
+  status?: string;
+  nextAttemptAt?: string | null;
   statusCode: number | null;
   attempts: number;
   error: string | null;
@@ -189,10 +191,10 @@ export default function WebhooksPage() {
           <ul className="divide-y divide-border">
             {deliveries.map((d) => (
               <li key={d.id} className="flex flex-wrap items-center gap-3 px-6 py-3 text-sm">
-                <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${d.ok ? "bg-success/15 text-success" : "bg-destructive/15 text-destructive"}`}>{d.ok ? "ENTREGUE" : "FALHOU"}</span>
+                <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${d.ok ? "bg-success/15 text-success" : d.status === "dead" ? "bg-destructive/15 text-destructive" : "bg-amber-500/15 text-amber-600 dark:text-amber-400"}`}>{d.ok ? "ENTREGUE" : d.status === "dead" ? "ESGOTADO" : "PENDENTE"}</span>
                 <span className="font-mono text-xs">{d.event}</span>
                 <span className="text-xs text-muted-foreground">{nameById.get(d.webhookId) ?? "endpoint removido"}</span>
-                <span className="text-xs text-muted-foreground">HTTP {d.statusCode ?? "—"} · {d.attempts} tentativa(s){d.error ? ` · ${d.error}` : ""}</span>
+                <span className="text-xs text-muted-foreground">HTTP {d.statusCode ?? "—"} · {d.attempts}/3 tentativa(s){d.error ? ` · ${d.error}` : ""}{d.status === "pending" && d.nextAttemptAt ? ` · retry ${new Date(d.nextAttemptAt).toLocaleString("pt-BR")}` : ""}</span>
                 <span className="ml-auto text-xs text-muted-foreground">{new Date(d.createdAt).toLocaleString("pt-BR")}</span>
               </li>
             ))}

@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { apiResponse, errorResponse, readJson } from "@/lib/request-security";
 import { createWebhookSchema, patchWebhookSchema } from "@/lib/schemas";
 import { assertCanWrite, assertScope, requireUser } from "@/lib/require-user";
+import { processDueDeliveries } from "@/lib/webhook";
 
 function publicWebhook(w: ReturnType<typeof db.listWebhooks>[number]) {
   return {
@@ -22,6 +23,7 @@ export async function GET(request: Request) {
   try {
     const user = await requireUser(request);
     assertScope(user, "webhooks:manage");
+    await processDueDeliveries(user.orgId).catch(() => undefined);
     return apiResponse({
       success: true,
       webhooks: db.listWebhooks(user.orgId).map(publicWebhook),
@@ -30,6 +32,8 @@ export async function GET(request: Request) {
         webhookId: d.webhookId,
         event: d.event,
         ok: d.ok,
+        status: d.status ?? (d.ok ? "delivered" : "pending"),
+        nextAttemptAt: d.nextAttemptAt ?? null,
         statusCode: d.statusCode ?? null,
         attempts: d.attempts,
         error: d.error ?? null,

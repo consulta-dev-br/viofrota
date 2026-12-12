@@ -160,6 +160,12 @@ interface StoredWebhookDelivery {
   webhookId: string;
   event: string;
   ok: boolean;
+  /** Fila durável: pending (com nextAttemptAt) -> delivered | dead (tentativas esgotadas). */
+  status?: "pending" | "delivered" | "dead";
+  nextAttemptAt?: string;
+  /** Snapshot do destino para retry mesmo se o endpoint for editado/removido (criptografado). */
+  url?: string;
+  secret?: string;
   statusCode?: number;
   attempts: number;
   error?: string;
@@ -330,7 +336,8 @@ function serializeState(data: DatabaseSchema): string {
     enc(r, "url"); enc(r, "secret");
   }
   for (const d of state.webhookDeliveries) {
-    enc(d as unknown as Record<string, unknown>, "snapshot");
+    const r = d as unknown as Record<string, unknown>;
+    enc(r, "snapshot"); enc(r, "url"); enc(r, "secret");
   }
   return JSON.stringify(state);
 }
@@ -369,7 +376,8 @@ function deserializeState(serialized: string): DatabaseSchema {
     dec(r, "url"); dec(r, "secret");
   }
   for (const d of merged.webhookDeliveries) {
-    dec(d as unknown as Record<string, unknown>, "snapshot");
+    const r = d as unknown as Record<string, unknown>;
+    dec(r, "snapshot"); dec(r, "url"); dec(r, "secret");
   }
   return merged;
 }
@@ -890,15 +898,39 @@ export const db = {
     saveDB(data);
   },
 
-  saveWebhookDelivery(delivery: Omit<StoredWebhookDelivery, "id" | "createdAt">): StoredWebhookDelivery {
+  saveWebhookDelivery(delivery: Omit<StoredWebhookDelivery, "createdAt">): StoredWebhookDelivery {
     const data = loadDB();
-    const record: StoredWebhookDelivery = { ...delivery, id: randomId("whd"), createdAt: new Date().toISOString() };
+    const record: StoredWebhookDelivery = { ...delivery, id: delivery.id || randomId("whd"), createdAt: new Date().toISOString() };
     data.webhookDeliveries.push(record);
     if (data.webhookDeliveries.length > 1000) {
       data.webhookDeliveries = data.webhookDeliveries.slice(-1000);
     }
     saveDB(data);
     return record;
+  },
+
+  updateWebhookDelivery(
+    orgId: string,
+    id: string,
+    patch: Partial<Pick<StoredWebhookDelivery, "status" | "ok" | "statusCode" | "attempts" | "error" | "nextAttemptAt">>,
+  ): boolean {
+    const data = loadDB();
+    const record = data.webhookDeliveries.find((d) => d.id === id && d.orgId === orgId);
+    if (!record) return false;
+    Object.assign(record, patch);
+    saveDB(data);
+    return true;
+  },
+
+  listPendingWebhookDeliveries(orgId: string, nowIso: string): StoredWebhookDelivery[] {
+    return loadDB()
+      .webhookDeliveries.filter(
+        (d) =>
+          d.orgId === orgId &&
+          (d.status === "pending" || (!d.status && !d.ok)) &&
+          (!d.nextAttemptAt || d.nextAttemptAt <= nowIso),
+      )
+      .slice(0, 20);
   },
 
   listWebhookDeliveries(orgId: string, limit = 30): StoredWebhookDelivery[] {

@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db } from "./db";
-import { dispatchWebhooksForUser, signWebhook } from "./webhook";
+import { dispatchWebhooksForUser, processDueDeliveries, signWebhook } from "./webhook";
 
 const SECRET = "whsec_test-secret-at-least-16-chars";
 let dataDir: string;
@@ -90,17 +90,54 @@ describe("webhook HMAC", () => {
     expect(deliveries[0].attempts).toBe(1);
   });
 
-  it("tenta de novo após HTTP 500 e acerta na segunda", async () => {
+  it("falha vira pending durável com retry agendado; ao vencer, processDue entrega", async () => {
     hits = [];
     failFirst = true;
     const user = db.getUserByEmail("wh@exemplo.com")!;
     const org = db.getOrCreatePersonalOrg(user);
     const result = await dispatchWebhooksForUser(org.id, user.id, "document.decoded", { fluxo: "veiculo" });
-    expect(result.delivered).toBe(1);
+    expect(result).toEqual({ attempted: 1, delivered: 0 });
+    expect(hits).toHaveLength(1);
+
+    const pending = db.listWebhookDeliveries(org.id)[0];
+    expect(pending.status).toBe("pending");
+    expect(pending.attempts).toBe(1);
+    expect(pending.nextAttemptAt).toBeTruthy();
+
+    // Simula a passagem do tempo e roda o worker oportunístico.
+    db.updateWebhookDelivery(org.id, pending.id, { nextAttemptAt: new Date(0).toISOString() });
+    const processed = await processDueDeliveries(org.id);
+    expect(processed).toEqual({ attempted: 1, delivered: 1 });
     expect(hits).toHaveLength(2);
+
     const last = db.listWebhookDeliveries(org.id)[0];
     expect(last.attempts).toBe(2);
     expect(last.ok).toBe(true);
+    expect(last.status).toBe("delivered");
+  });
+
+  it("entrega persistida como pending de uma 'queda' é recuperada pela fila", async () => {
+    hits = [];
+    failFirst = false;
+    const user = db.getUserByEmail("wh@exemplo.com")!;
+    const org = db.getOrCreatePersonalOrg(user);
+    const snapshot = JSON.stringify({ event: "document.decoded", delivery_id: "recovered-1", data: { fluxo: "decode" } });
+    db.saveWebhookDelivery({
+      orgId: org.id,
+      userId: user.id,
+      webhookId: "whk_inexistente",
+      event: "document.decoded",
+      ok: false,
+      status: "pending",
+      nextAttemptAt: new Date(0).toISOString(),
+      url: `${baseUrl}/hook`,
+      secret: SECRET,
+      attempts: 1,
+      snapshot,
+    } as never);
+    const processed = await processDueDeliveries(org.id);
+    expect(processed.delivered).toBe(1);
+    expect(hits).toHaveLength(1);
   });
 
   it("URL e segredo do endpoint não ficam em claro no SQLite", () => {
