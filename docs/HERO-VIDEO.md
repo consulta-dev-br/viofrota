@@ -1,11 +1,11 @@
 # Vídeo cinematográfico do hero — storyboard (NÃO executado)
 
-> Status em 12/12/2026: **prompt pronto, geração não executada.**
-> Tentativas: `litellm-video` (proxy LiteLLM local `:4000` fora do ar) e
-> `generate_video` do ambiente (saldo OpenCode zerado — erro
-> "Your balance is empty"). Nenhum arquivo de vídeo foi gerado; não há
-> `<video>` quebrado na página. Quando houver crédito/modelo, gerar e
-> commitar o MP4 + este manifesto preenchido.
+> Status em 12/12/2026: **gerado localmente de forma procedural** (sem IA paga):
+> desenho quadro a quadro em Python/PIL (`scripts/render-hero-video.py`) +
+> ffmpeg (H.264, vinheta, grão). As tentativas por IA foram: `litellm-video`
+> (proxy local `:4000` fora do ar) e `generate_video` do ambiente
+> ("balance is empty") — o prompt abaixo fica como referência para uma
+> versão fotográfica futura, se desejada.
 
 ## Cena pretendida
 
@@ -34,10 +34,15 @@ no text, no logos, no people faces visible
    com `prefers-reduced-motion` → não autoplay (mostrar só o pôster).
 4. Preencher o manifesto abaixo e commitar vídeo + pôster + manifesto.
 
-## Manifesto (preencher na geração)
+## Manifesto (geração procedural local)
 
-- Arquivo:
-- Duração / resolução / codec / tamanho:
-- Prompt usado (acima):
-- Modelo/ferramenta e data:
-- Revisão visual: enquadramento desktop/mobile, deformações, texto indesejado (sim/não + notas)
+- Arquivo: `public/media/hero-frota.mp4` (+ `hero-frota-poster.jpg`)
+- Duração / resolução / codec / tamanho: 8s · 1280×720 · H.264 · ~253 KB (30fps, sem áudio)
+- Prompt usado: o da seção "Prompt" era para IA; a versão entregue foi **desenhada em código**
+  (`scripts/render-hero-video.py`): céu de amanhecer em gradiente, sol baixo, montanhas em
+  parallax, postes passando, caminhão em perfil com logo V-rota na lateral, rodas girando,
+  marcações da pista em movimento, vinheta + grão via ffmpeg.
+- Modelo/ferramenta e data: Python/PIL + ffmpeg 8.1, 12/12/2026 (sem crédito de IA)
+- Revisão visual: pôster conferido (composição limpa; estilo ilustração flat intencional);
+  hero conferido por screenshot no servidor local. Em movimento: tracking lateral com
+  parallax — loop de 8s adequado a fundo ambiente sob overlay.

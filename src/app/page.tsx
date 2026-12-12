@@ -1,6 +1,7 @@
 import { getCurrentUser } from "@/lib/auth";
 import { Logo } from "@/components/Logo";
 import Reveal from "@/components/Reveal";
+import HeroVideo from "@/components/HeroVideo";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
@@ -46,6 +47,9 @@ export default async function HomePage() {
     <div className="min-h-screen">
       {/* ── Hero ─────────────────────────────────────────── */}
       <section className="relative overflow-hidden bg-slate-950 text-white">
+        <HeroVideo />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-slate-950 via-slate-950/70 to-slate-950/25" aria-hidden />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-slate-950 to-transparent" aria-hidden />
         <div
           aria-hidden
           className="hero-glow pointer-events-none absolute inset-0 opacity-60"
