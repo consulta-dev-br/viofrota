@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import LogoutButton from "@/components/LogoutButton";
 import OrgSwitcher from "@/components/OrgSwitcher";
+import { Logo } from "@/components/Logo";
 import { db } from "@/lib/db";
 
 const NAV = [
@@ -35,8 +36,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
       <header className="sticky top-0 z-40 border-b border-border bg-card/95 backdrop-blur">
         <div className="mx-auto max-w-7xl px-4">
           <div className="flex items-center justify-between gap-3 py-3">
-            <Link href="/" className="text-lg font-extrabold tracking-tight">
-              vio<span className="text-accent">frota</span>
+            <Link href="/" aria-label="viofrota — início">
+              <Logo compact />
             </Link>
             <div className="flex items-center gap-3">
               <OrgSwitcher

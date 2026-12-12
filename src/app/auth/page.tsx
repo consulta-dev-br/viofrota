@@ -3,6 +3,7 @@
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { Logo } from "@/components/Logo";
 
 function AuthContent() {
   const router = useRouter();
@@ -65,8 +66,8 @@ function AuthContent() {
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-12">
       <div className="w-full max-w-md rounded-3xl border border-border bg-card p-8 shadow-2xl">
-        <Link href="/" className="mb-6 block text-center text-xl font-bold tracking-tight">
-          vio<span className="text-accent">frota</span>
+        <Link href="/" className="mb-6 flex justify-center" aria-label="viofrota — início">
+          <Logo />
         </Link>
         <h1 className="text-center text-2xl font-extrabold tracking-tight">
           {step === "email" ? "Acesse sua conta" : "Confirme seu código"}
