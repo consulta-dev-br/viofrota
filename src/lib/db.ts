@@ -358,45 +358,6 @@ function dec(obj: Record<string, unknown>, key: string): void {
   if (typeof value === "string" && value) obj[key] = decryptString(value);
 }
 
-/** Criptografa os campos de PII antes de gravar o snapshot. */
-function serializeState(data: DatabaseSchema): string {
-  const state = structuredClone(data);
-  for (const u of state.users) {
-    u.emailHash = sha256(u.email.trim().toLowerCase());
-    enc(u as unknown as Record<string, unknown>, "email");
-  }
-  for (const m of state.motoristas) {
-    const r = m as unknown as Record<string, unknown>;
-    enc(r, "nome"); enc(r, "cpf"); enc(r, "dataNascimento"); enc(r, "documento");
-  }
-  for (const v of state.veiculos) {
-    const r = v as unknown as Record<string, unknown>;
-    enc(r, "placa"); enc(r, "renavam"); enc(r, "chassi"); enc(r, "proprietario");
-  }
-  for (const c of state.checkins) {
-    const r = c as unknown as Record<string, unknown>;
-    enc(r, "nome"); enc(r, "documento");
-  }
-  for (const c of state.consultas) {
-    for (const key of Object.keys(c.campos)) {
-      if (c.campos[key]) c.campos[key] = encryptString(c.campos[key]);
-    }
-  }
-  for (const mem of state.memberships) {
-    mem.emailHash = sha256(mem.email.trim().toLowerCase());
-    enc(mem as unknown as Record<string, unknown>, "email");
-  }
-  for (const w of state.webhooks) {
-    const r = w as unknown as Record<string, unknown>;
-    enc(r, "url"); enc(r, "secret");
-  }
-  for (const d of state.webhookDeliveries) {
-    const r = d as unknown as Record<string, unknown>;
-    enc(r, "snapshot"); enc(r, "url"); enc(r, "secret");
-  }
-  return JSON.stringify(state);
-}
-
 /** Descriptografa PII do snapshot; valores legados em claro são tolerados. */
 function deserializeState(serialized: string): DatabaseSchema {
   const parsed = JSON.parse(serialized) as Partial<DatabaseSchema>;
