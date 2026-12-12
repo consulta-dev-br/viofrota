@@ -104,6 +104,12 @@ export const createVehicleSchema = z.object({
   requiredCategory: z.string().trim().max(10).optional(),
   baseLat: z.number().min(-90).max(90).optional(),
   baseLng: z.number().min(-180).max(180).optional(),
+  cep: z.string().trim().max(12).optional(),
+  street: z.string().trim().max(160).optional(),
+  neighborhood: z.string().trim().max(80).optional(),
+  city: z.string().trim().max(80).optional(),
+  state: z.string().trim().max(4).optional(),
+  cityCode: z.string().trim().max(10).optional(),
 });
 
 export const updateVehicleSchema = createVehicleSchema.partial().extend({

@@ -42,6 +42,8 @@ export default function FrotaPage() {
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [vForm, setVForm] = useState({ placa: "", renavam: "", marcaModelo: "", proprietario: "", tankCapacityL: "", odometerKm: "" });
+  const [addr, setAddr] = useState({ cep: "", street: "", neighborhood: "", city: "", state: "", cnpj: "" });
+  const [looking, setLooking] = useState<"" | "cep" | "cnpj">("");
   const [fForm, setFForm] = useState({ vehicleId: "", liters: "", totalReais: "", odometerKm: "", fullTank: true, externalId: "" });
 
   const load = useCallback(async () => {
@@ -76,14 +78,57 @@ export default function FrotaPage() {
         proprietario: vForm.proprietario,
         tankCapacityL: vForm.tankCapacityL ? Number(vForm.tankCapacityL) : null,
         odometerKm: vForm.odometerKm ? Number(vForm.odometerKm) : undefined,
+        cep: addr.cep || undefined,
+        street: addr.street || undefined,
+        neighborhood: addr.neighborhood || undefined,
+        city: addr.city || undefined,
+        state: addr.state || undefined,
       }),
     });
     const data = await res.json();
     setFeedback(data.success ? "✓ Veículo cadastrado" : `⚠️ ${data.error}`);
     if (data.success) {
       setVForm({ placa: "", renavam: "", marcaModelo: "", proprietario: "", tankCapacityL: "", odometerKm: "" });
+      setAddr({ cep: "", street: "", neighborhood: "", city: "", state: "", cnpj: "" });
       await load();
     }
+  }
+
+  async function buscarCep() {
+    const digits = addr.cep.replace(/\D/g, "");
+    if (digits.length !== 8) { setFeedback("⚠️ Informe um CEP com 8 dígitos"); return; }
+    setLooking("cep");
+    try {
+      const res = await fetch(`/api/v1/external-lookups/cep/${digits}`);
+      const data = await res.json();
+      if (data.success) {
+        setAddr((a) => ({ ...a, street: data.endereco.street || a.street, neighborhood: data.endereco.neighborhood || a.neighborhood, city: data.endereco.city || a.city, state: data.endereco.state || a.state }));
+        setFeedback(`✓ Endereço ViaCEP: ${data.endereco.city}/${data.endereco.state} — revise antes de salvar`);
+      } else setFeedback(`⚠️ ${data.error}`);
+    } finally { setLooking(""); }
+  }
+
+  async function buscarCnpj() {
+    const digits = addr.cnpj.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+    if (digits.length !== 14) { setFeedback("⚠️ Informe um CNPJ com 14 caracteres"); return; }
+    setLooking("cnpj");
+    try {
+      const res = await fetch(`/api/v1/external-lookups/cnpj/${digits}`);
+      const data = await res.json();
+      if (data.success) {
+        const c = data.empresa;
+        setVForm((v) => ({ ...v, proprietario: v.proprietario.trim() ? v.proprietario : (c.legalName ?? "") }));
+        setAddr((a) => ({
+          ...a,
+          cep: a.cep || (c.addressZipCode ?? ""),
+          street: a.street || (c.addressStreet ?? ""),
+          neighborhood: a.neighborhood || (c.addressDistrict ?? ""),
+          city: a.city || (c.addressCity ?? ""),
+          state: a.state || (c.addressState ?? ""),
+        }));
+        setFeedback(`✓ CNPJ (${c.source.provider}): ${c.legalName ?? c.tradeName ?? ""} — revise antes de salvar`);
+      } else setFeedback(`⚠️ ${data.error}`);
+    } finally { setLooking(""); }
   }
 
   async function createFuel(e: React.FormEvent) {
@@ -155,6 +200,24 @@ export default function FrotaPage() {
             <input required placeholder="Proprietário" value={vForm.proprietario} onChange={(e) => setVForm({ ...vForm, proprietario: e.target.value })} className="rounded-xl border border-border bg-background px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent" />
             <input type="number" placeholder="Tanque (L)" value={vForm.tankCapacityL} onChange={(e) => setVForm({ ...vForm, tankCapacityL: e.target.value })} className="rounded-xl border border-border bg-background px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent" />
             <input type="number" placeholder="Hodômetro (km)" value={vForm.odometerKm} onChange={(e) => setVForm({ ...vForm, odometerKm: e.target.value })} className="rounded-xl border border-border bg-background px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent" />
+          </div>
+          <div className="grid grid-cols-[1fr_auto] gap-2">
+            <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">CEP
+              <input placeholder="00000-000" value={addr.cep} onChange={(e) => setAddr({ ...addr, cep: e.target.value })} onBlur={() => { if (addr.cep.replace(/\D/g, "").length === 8) void buscarCep(); }} className="mt-1 w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm normal-case focus:outline-none focus:ring-2 focus:ring-accent" />
+            </label>
+            <button type="button" onClick={() => void buscarCep()} disabled={looking === "cep"} className="self-end rounded-xl border border-border px-4 py-2.5 text-sm font-bold hover:bg-muted disabled:opacity-50">{looking === "cep" ? "..." : "Buscar CEP"}</button>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <input placeholder="Logradouro" value={addr.street} onChange={(e) => setAddr({ ...addr, street: e.target.value })} className="rounded-xl border border-border bg-background px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent" />
+            <input placeholder="Bairro" value={addr.neighborhood} onChange={(e) => setAddr({ ...addr, neighborhood: e.target.value })} className="rounded-xl border border-border bg-background px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent" />
+            <input placeholder="Cidade" value={addr.city} onChange={(e) => setAddr({ ...addr, city: e.target.value })} className="rounded-xl border border-border bg-background px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-accent" />
+            <input placeholder="UF" maxLength={2} value={addr.state} onChange={(e) => setAddr({ ...addr, state: e.target.value.toUpperCase() })} className="rounded-xl border border-border bg-background px-3 py-2.5 text-sm uppercase focus:outline-none focus:ring-2 focus:ring-accent" />
+          </div>
+          <div className="grid grid-cols-[1fr_auto] gap-2">
+            <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">CNPJ do proprietário
+              <input placeholder="00.000.000/0001-00" value={addr.cnpj} onChange={(e) => setAddr({ ...addr, cnpj: e.target.value })} className="mt-1 w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm normal-case focus:outline-none focus:ring-2 focus:ring-accent" />
+            </label>
+            <button type="button" onClick={() => void buscarCnpj()} disabled={looking === "cnpj"} className="self-end rounded-xl border border-border px-4 py-2.5 text-sm font-bold hover:bg-muted disabled:opacity-50">{looking === "cnpj" ? "..." : "Buscar CNPJ"}</button>
           </div>
           <button type="submit" className="rounded-xl bg-accent px-5 py-2.5 text-sm font-bold text-accent-foreground hover:opacity-90">Cadastrar</button>
         </form>

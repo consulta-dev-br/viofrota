@@ -168,6 +168,11 @@ A resposta traz `data` (campos do documento), `metadata.template_name` (document
 - Segredos só via ambiente (`.env` nunca versionado; `.data/` ignorado).
 - PII criptografada em repouso (AES-256-GCM, `DATA_ENCRYPTION_KEY` obrigatória em produção). Na migração do JSON legado, o arquivo antigo é arquivado como `db.json.migrated` (0600, ainda em texto puro) — **apague-o com segurança após confirmar que o SQLite abriu corretamente**.
 - OTP com hash HMAC, expiração e limite de tentativas.
+- **Consultas CEP/CNPJ sem chave** (servidor): ViaCEP para CEP; CNPJ em cadeia
+  CNPJa Open → OpenCNPJ → CNPJ.ws, com DV validado e retorno padronizado.
+  Rotas autenticadas `GET /api/v1/external-lookups/cep/{cep}` e `.../cnpj/{cnpj}`
+  (escopo `frota:read`, rate limit por usuário/IP). Na Frota, os botões
+  Buscar CEP/CNPJ preenchem o formulário para revisão antes de salvar.
 - Body limit, validação Zod em toda rota, rate limit por escopo.
 - Antes de publicar: `npm run security:check` (lint + typecheck + test + build).
 

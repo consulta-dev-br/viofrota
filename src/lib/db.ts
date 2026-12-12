@@ -106,6 +106,12 @@ interface StoredVeiculo {
   branch?: string;
   costCenter?: string;
   motoristaId?: string;
+  cep?: string;
+  street?: string;
+  neighborhood?: string;
+  city?: string;
+  state?: string;
+  cityCode?: string;
   engineHours?: number;
   requiredCategory?: string;
   baseLat?: number;

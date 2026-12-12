@@ -48,6 +48,12 @@ export async function POST(request: Request) {
       requiredCategory: body.requiredCategory,
       baseLat: body.baseLat,
       baseLng: body.baseLng,
+      cep: body.cep,
+      street: body.street,
+      neighborhood: body.neighborhood,
+      city: body.city,
+      state: body.state,
+      cityCode: body.cityCode,
     });
     return apiResponse({ success: true, veiculo: record }, { status: 201 });
   } catch (error) {
